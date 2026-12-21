@@ -7,8 +7,8 @@
 
 <p align="center">
   <a href="https://github.com/jakobkretz/strix-fork/actions/workflows/ci.yml"><img src="https://github.com/jakobkretz/strix-fork/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-0891b2?style=flat-square" alt="License: Apache 2.0"></a>
-  <a href="https://github.com/usestrix/strix"><img src="https://img.shields.io/badge/based%20on-usestrix%2Fstrix-4a5272?style=flat-square" alt="Based on usestrix/strix"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-0891b2?style=flat" alt="License: Apache 2.0"></a>
+  <a href="https://github.com/usestrix/strix"><img src="https://img.shields.io/badge/based%20on-usestrix%2Fstrix-4a5272?style=flat" alt="Based on usestrix/strix"></a>
 </p>
 
 > [!IMPORTANT]
