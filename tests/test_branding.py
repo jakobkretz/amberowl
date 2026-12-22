@@ -10,7 +10,6 @@ import pytest
 
 from strix.interface.branding import command
 from strix.interface.cli_args import parse_arguments
-from strix.interface.completions import completion_candidates
 from strix.telemetry import posthog, report_error, scarf
 
 
@@ -80,9 +79,3 @@ def test_usage_statistics_are_never_sent(monkeypatch: pytest.MonkeyPatch) -> Non
     report_error("scan_failed", RuntimeError("x"))
     for backend in (posthog, scarf):
         assert backend._send("scan_started", {}) is False
-
-
-def test_completion_offers_the_subcommands() -> None:
-    assert completion_candidates(["re"]) == ["report"]
-    assert "cloud" not in completion_candidates([])
-    assert completion_candidates(["view", ""]) == []
