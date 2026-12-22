@@ -11,7 +11,6 @@ import os
 import time
 import uuid
 from collections.abc import AsyncGenerator
-from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import urlparse
 
@@ -49,12 +48,8 @@ from strix.config.tool_call_ids import TurnCallIdRewriter, dedupe_input
 from strix.config.tool_call_limits import TurnToolCallLimiter
 from strix.core.secrets_vault import get_vault
 from strix.llm import request_log
-from strix.llm.provider_errors import (
-    ProviderFailure,
-    SignInLoss,
-    classify_provider_failure,
-    classify_sign_in_loss,
-)
+from strix.llm.provider_errors import ProviderFailure, classify_provider_failure
+from strix.llm.sign_in import sign_in_pause
 
 
 if TYPE_CHECKING:
@@ -89,15 +84,6 @@ def provider_quota_pause(error: BaseException) -> ProviderFailure | None:
     if not load_settings().llm.pause_on_provider_quota:
         return None
     return classify_provider_failure(error)
-
-
-# Set per agent loop. A headless scan keeps retrying, because nobody could tell it to go on.
-waits_for_sign_in: ContextVar[bool] = ContextVar("waits_for_sign_in", default=False)
-
-
-def sign_in_pause(error: BaseException) -> SignInLoss | None:
-    """The lost sign-in ``error`` should pause the scan for, or None."""
-    return classify_sign_in_loss(error) if waits_for_sign_in.get() else None
 
 
 def _unless_scan_pauses(policy: Any) -> Any:

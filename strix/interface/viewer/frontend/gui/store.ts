@@ -297,6 +297,10 @@ export function useStore() {
   return store;
 }
 
+/** Agents park the same way for a used-up budget and for a lost sign-in. */
+export const needsSignIn = (agent: Agent) => agent.status === "budget_paused" && !!store.state?.sign_in;
+export const statusText = (agent: Agent) => (needsSignIn(agent) ? "needs sign-in" : agent.status.replaceAll("_", " "));
+
 const sequence = (id: string) => Number(id.slice(id.lastIndexOf("_") + 1)) || 0;
 
 export function eventsOf(agentId: string): ScanEvent[] {

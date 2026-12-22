@@ -40,6 +40,7 @@ class WebRuntime(ScanSession):
         self.sign_in = SignInAgain(self, opens_browser=open_browser)
         self.web = WebServer(self.controller, listener, self.sign_in, self.setup)
         self._open_browser = open_browser
+        self._sign_in_announced = False
         self._quit_requested = asyncio.Event()
         self._console = Console(file=sys.stdout)
 
@@ -55,6 +56,19 @@ class WebRuntime(ScanSession):
             self._console.print(
                 f"Approval needed in the web GUI: {summary[:200]}", markup=False, highlight=False
             )
+
+    async def _sync_agent_state(self) -> bool:
+        changed = await super()._sync_agent_state()
+        lost = self.sign_in.snapshot() is not None
+        if lost and not self._sign_in_announced:
+            self._console.print(
+                f"The scan is paused until you sign in to the model provider again: {self.web.url}",
+                markup=False,
+                highlight=False,
+                soft_wrap=True,
+            )
+        self._sign_in_announced = lost
+        return changed
 
     def _announce(self) -> None:
         self._console.print("\nweb GUI (preview) at:")

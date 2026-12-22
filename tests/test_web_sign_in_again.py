@@ -170,3 +170,32 @@ async def test_quitting_ends_an_open_sign_in(gui: _Gui, provider: _SignIn) -> No
     await _command(tab, "app.quit", {})
     await asyncio.wait_for(gui.task, 5)
     assert provider.cancelled
+    with pytest.raises(RuntimeError):
+        await gui.runtime.sign_in.handle("signin.start")
+
+
+@pytest.mark.usefixtures("provider")
+async def test_the_card_stays_while_other_agents_wait_after_the_root_failed(gui: _Gui) -> None:
+    tab = await gui.tab()
+    await _lose(gui)
+    coordinator = gui.runtime.coordinator
+    await coordinator.register("child", "child", "root")
+    await coordinator.set_status("root", "failed", error="boom")
+    await _eventually(lambda: gui.runtime.controller.scan_state == "failed")
+    assert gui.runtime.sign_in.snapshot() is not None
+    assert (await _command(tab, "signin.resume", {}))["ok"]
+
+
+@pytest.mark.usefixtures("provider")
+async def test_the_terminal_says_once_that_the_scan_waits(
+    gui: _Gui, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lines: list[str] = []
+    monkeypatch.setattr(
+        gui.runtime._console, "print", lambda text, **_kwargs: lines.append(str(text))
+    )
+    await _lose(gui)
+    await _eventually(lambda: bool(lines))
+    await asyncio.sleep(1.1)
+    assert len(lines) == 1
+    assert "sign in" in lines[0]

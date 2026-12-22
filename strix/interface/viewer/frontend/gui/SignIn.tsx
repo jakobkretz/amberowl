@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { KeyRound, LoaderCircle } from "lucide-react";
 import { cancelSignIn, resumeAfterSignIn, signInAgain, type LostSignIn, type SignInPlace } from "./store";
 
@@ -15,6 +15,7 @@ export function SignInCode({ place }: { place: SignInPlace }) {
 /** The scan has paused until the operator signs in to the model provider again. */
 export function SignInAgain({ lost }: { lost: LostSignIn }) {
   const [problem, setProblem] = useState("");
+  const signInButton = useRef<HTMLButtonElement>(null);
   const aws = lost.service === "aws";
   const run = (action: Promise<unknown>) => {
     setProblem("");
@@ -27,17 +28,17 @@ export function SignInAgain({ lost }: { lost: LostSignIn }) {
         <p role="alert">Your {aws ? "AWS" : "ChatGPT"} sign-in is missing or has expired. The scan is paused.</p>
       </header>
       <p className="hint">
-        Nothing is lost: after you sign in, every agent continues with the step it was on.
+        After you sign in, every paused agent continues with the step it was on.
         {aws && <> AWS profile: <bdi>{lost.aws_profile}</bdi></>}
       </p>
       {lost.sign_in && <SignInCode place={lost.sign_in} />}
       {(problem || lost.error) && <p className="error" role="alert">{problem || lost.error}</p>}
       <div className="actions">
         {/* Stays in place while signing in, so the keyboard focus does. */}
-        <button type="button" className="primary" aria-disabled={lost.signing_in} onClick={() => lost.signing_in || run(signInAgain())}>
+        <button ref={signInButton} type="button" className="primary" aria-disabled={lost.signing_in} onClick={() => lost.signing_in || run(signInAgain())}>
           {lost.signing_in ? <><LoaderCircle className="spin" aria-hidden="true" /> Waiting for the sign-in…</> : "Sign in again"}
         </button>
-        {lost.signing_in && <button type="button" onClick={() => run(cancelSignIn())}>Cancel</button>}
+        {lost.signing_in && <button type="button" onClick={() => { signInButton.current?.focus(); run(cancelSignIn()); }}>Cancel</button>}
         <button type="button" onClick={() => run(resumeAfterSignIn())}>I signed in elsewhere, continue</button>
       </div>
     </section>

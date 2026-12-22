@@ -28,14 +28,10 @@ from litellm.exceptions import BadRequestError
 from openai.types.responses import ResponseOutputMessage
 
 from strix.config import load_settings
-from strix.config.models import (
-    DEFAULT_MODEL_RETRY,
-    StrixProvider,
-    configure_sdk_model_defaults,
-    sign_in_pause,
-)
+from strix.config.models import DEFAULT_MODEL_RETRY, StrixProvider, configure_sdk_model_defaults
 from strix.core.action_approval_files import command_files
 from strix.core.inputs import make_model_settings
+from strix.llm.sign_in import current_epoch, wait_for_sign_in
 from strix.tools.test_objects.tools import matching_test_objects
 
 
@@ -157,6 +153,10 @@ class _JudgeModelError(Exception):
         super().__init__()
         self.error = error
         self.model = model
+
+
+class _SignedInAgainError(Exception):
+    """The check waited for a sign-in, so files it read before may have changed."""
 
 
 class LlmJudge:
@@ -422,21 +422,17 @@ class ActionApprovalGuard:
         finally:
             self._checks.pop(task, None)
 
-    async def _evaluate(
-        self, state: dict[str, Any], coordinator: Any = None, agent_id: str = ""
-    ) -> tuple[bool, str, str | None] | None:
-        epoch = getattr(coordinator, "resume_epoch", 0)
+    async def _evaluate(self, state: dict[str, Any]) -> tuple[bool, str, str | None] | None:
+        epoch = current_epoch()
         max_retries = DEFAULT_MODEL_RETRY.max_retries or 0
         for attempt in range(1, max_retries + 2):
             try:
                 return await self.judge.evaluate(state)
             except Exception as exc:  # noqa: BLE001
                 error = exc.error if isinstance(exc, _JudgeModelError) else exc
-                if coordinator is not None and (lost := sign_in_pause(error)) is not None:
-                    # Blocking the action would make the agent drop a legitimate test.
-                    if await coordinator.wait_for_sign_in(agent_id, lost, seen_epoch=epoch):
-                        return await self._evaluate(state, coordinator, agent_id)
-                    return None
+                # Blocking the action would make the agent drop a legitimate test.
+                if await wait_for_sign_in(error, seen_epoch=epoch):
+                    raise _SignedInAgainError from None
                 delay = None
                 if attempt <= max_retries and not _permanent_judge_error(error):
                     advice = (
@@ -497,11 +493,14 @@ class ActionApprovalGuard:
             state["registered_test_objects"] = owned
         # An action too long to hand over whole was not checked, so it is never cleared.
         cut = bool(args.get("body_truncated"))
-        verdict = (
-            (True, "changes_target", "The request body is too long to check in full.")
-            if cut
-            else await self._evaluate(state, coordinator, agent_id)
-        )
+        try:
+            verdict = (
+                (True, "changes_target", "The request body is too long to check in full.")
+                if cut
+                else await self._evaluate(state)
+            )
+        except _SignedInAgainError:
+            return await self._check(context, tool, args)
         unassessed = verdict is None
         if verdict is None:
             verdict = (True, "not_assessed", "the approval judge could not assess the action")

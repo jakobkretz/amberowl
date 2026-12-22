@@ -12,7 +12,7 @@ import { SCAN } from "./reviews";
 import { Retest, RETEST } from "./Retest";
 import { Setup } from "./Setup";
 import { SignInAgain } from "./SignIn";
-import { quit, useStore, type Agent, type Connection, type Finding } from "./store";
+import { quit, statusText, useStore, type Agent, type Connection, type Finding } from "./store";
 
 const CONNECTION: Record<Connection, string> = {
   connecting: "Connecting…",
@@ -25,7 +25,7 @@ const CONNECTION: Record<Connection, string> = {
 
 type Pane = "agents" | "main" | "findings";
 
-function Tree({ agents, selected, signedOut, onSelect }: { agents: Agent[]; selected?: string; signedOut: boolean; onSelect: (id: string) => void }) {
+function Tree({ agents, selected, onSelect }: { agents: Agent[]; selected?: string; onSelect: (id: string) => void }) {
   const known = new Set(agents.map((agent) => agent.id));
   const children = new Map<string, Agent[]>();
   for (const agent of agents) {
@@ -41,7 +41,7 @@ function Tree({ agents, selected, signedOut, onSelect }: { agents: Agent[]; sele
             <button type="button" className="agent" aria-current={agent.id === selected} onClick={() => onSelect(agent.id)}>
               <span className={`dot ${agent.approval_pending ? "asks" : agent.status}`} />
               <span className="agent-name">{agent.name || agent.id}</span>
-              <span className="agent-status">{agent.approval_pending ? "needs you" : signedOut && agent.status === "budget_paused" ? "needs sign-in" : agent.status.replaceAll("_", " ")}</span>
+              <span className="agent-status">{agent.approval_pending ? "needs you" : statusText(agent)}</span>
             </button>
             {branch(agent.id)}
           </li>
@@ -138,7 +138,7 @@ export default function App() {
       <main>
         <section className="panel agents" aria-label="Agents">
           <header><h2>Agents</h2><span className="count">{all.length}</span></header>
-          <Tree agents={all} selected={findingId ? undefined : agent?.id} signedOut={!!lost} onSelect={selectAgent} />
+          <Tree agents={all} selected={findingId ? undefined : agent?.id} onSelect={selectAgent} />
         </section>
         {finding ? (
           <Guard key={finding.id} fallback={`${finding.title}\n\n${finding.description}`}>

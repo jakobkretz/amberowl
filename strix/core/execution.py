@@ -23,7 +23,7 @@ from openai import (
 )
 
 from strix.config import codex
-from strix.config.models import provider_quota_pause, sign_in_pause, waits_for_sign_in
+from strix.config.models import provider_quota_pause
 from strix.core.agent_processes import KEEP_PROCESSES_KEY, reap_agent_processes
 from strix.core.agents import ACTIVE_STATUSES
 from strix.core.hooks import (
@@ -47,6 +47,7 @@ from strix.core.sessions import (
 from strix.llm import request_log
 from strix.llm.compaction import is_context_overflow, maybe_compact
 from strix.llm.provider_errors import SIGN_IN_LOST
+from strix.llm.sign_in import sign_in_pause, waiting_agent
 from strix.skills import skill_turn_limit
 from strix.tools.coverage.tools import open_leads_block
 
@@ -273,7 +274,7 @@ async def run_agent_loop(
     token = request_log.bind_call_context(
         agent_id, agent_name if isinstance(agent_name, str) else None
     )
-    waits_for_sign_in.set(interactive)
+    waiting_agent.set((coordinator, agent_id) if interactive else None)
     try:
         return await _run_agent_loop(
             agent=agent,

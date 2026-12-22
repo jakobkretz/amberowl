@@ -31,16 +31,20 @@ class SignInAgain:
 
     def __init__(self, session: ScanSession, *, opens_browser: bool = False) -> None:
         self._opens_browser = opens_browser
+        self._session = session
         self._controller = session.controller
         self._coordinator = session.coordinator
         self._task: asyncio.Task[None] | None = None
         self._shown: dict[str, str] | None = None
         self._error = ""
+        self._closed = False
 
     @property
     def _lost(self) -> SignInLoss | None:
         reason = self._coordinator.pause_reason
-        if reason not in SIGN_IN_LOST or self._controller.scan_state != "running":
+        scan = self._session.scan_task
+        # Not the scan state: that follows the root agent, while others may still wait.
+        if reason not in SIGN_IN_LOST or scan is None or scan.done():
             return None
         return reason
 
@@ -53,6 +57,7 @@ class SignInAgain:
     def snapshot(self) -> dict[str, Any] | None:
         lost = self._lost
         if lost is None:
+            self._error = ""
             return None
         return {
             "service": "aws" if lost == "aws_signed_out" else "chatgpt",
@@ -64,7 +69,7 @@ class SignInAgain:
 
     async def handle(self, command: str) -> dict[str, Any]:
         lost = self._lost
-        if lost is None:
+        if lost is None or self._closed:
             raise RuntimeError("The scan is not waiting for a sign-in")
         if command == "signin.start":
             if self._task is not None:
@@ -118,6 +123,7 @@ class SignInAgain:
         self._controller.notify_changed()
 
     async def close(self) -> None:
+        self._closed = True
         if self._task is not None:
             self._task.cancel()
             with contextlib.suppress(asyncio.CancelledError):

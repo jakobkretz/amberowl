@@ -36,6 +36,8 @@ TERMINAL_STATUSES: frozenset[str] = frozenset({"completed", "stopped", "crashed"
 # a scan is not finished while one exists, and it can be stopped like any other.
 ACTIVE_STATUSES: frozenset[str] = frozenset({"running", "waiting", "budget_paused"})
 
+_SIGN_IN_POLL_S = 0.25
+
 # Why an agent parked. The user can message any agent, so this - not the agent's
 # position in the tree - decides whether waiting is bounded: only an agent waiting
 # on other agents is re-checked on a timer.
@@ -212,13 +214,27 @@ class AgentCoordinator:
         return epoch
 
     async def wait_for_sign_in(self, agent_id: str, reason: SignInLoss, *, seen_epoch: int) -> bool:
-        """Pause for a lost sign-in in the middle of a tool; False if the agent has to stop."""
+        """Pause for a lost sign-in in the middle of a tool; False if the agent has to stop.
+
+        Looks again every moment instead of waiting for the agent's wake-up: with
+        parallel tool calls the agent may be parked for something else meanwhile,
+        and a resume wakes only agents parked by the pause.
+        """
         epoch = await self.pause_for_provider(
             agent_id, reason, SIGN_IN_LOST[reason], seen_epoch=seen_epoch
         )
-        await self.wait_for_budget_resume(agent_id, parked_epoch=epoch)
-        async with self._lock:
-            return not self._budget_stopped and self.statuses.get(agent_id) in ACTIVE_STATUSES
+        while True:
+            async with self._lock:
+                status = self.statuses.get(agent_id)
+                if self._budget_stopped or status not in ACTIVE_STATUSES:
+                    return False
+                if self._resume_epoch != epoch:
+                    if status == "budget_paused":
+                        self._set_status_locked(agent_id, "running")
+                    break
+            await asyncio.sleep(_SIGN_IN_POLL_S)
+        await self._maybe_snapshot()
+        return True
 
     async def lift_provider_pause(self) -> list[str]:
         """End the provider pause; agents wake unless the operator paused the scan too."""
@@ -559,6 +575,8 @@ class AgentCoordinator:
             and self._budget_policy != "pause"
         ):
             await self.resume_from_budget_pause(exclude=target_agent_id)
+        # Parked with an open stream: a tool waits for the pause to end and then goes on.
+        in_paused_tool = self.statuses.get(target_agent_id) == "budget_paused"
         if from_user and self._pause_reason is not None:
             await self.lift_provider_pause()
         async with self._lock:
@@ -592,7 +610,7 @@ class AgentCoordinator:
             pending_approval = self.action_approvals is not None and any(
                 item["agent_id"] == target_agent_id for item in self.action_approvals.pending()
             )
-            stream.cancel(mode="after_turn" if pending_approval else "immediate")
+            stream.cancel(mode="after_turn" if pending_approval or in_paused_tool else "immediate")
         await self._maybe_snapshot()
         return True
 

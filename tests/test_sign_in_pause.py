@@ -5,14 +5,17 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import hashlib
+import inspect
 import json
 from typing import TYPE_CHECKING, Any
+from unittest.mock import AsyncMock, MagicMock
 
 import httpx
 import litellm
 import pytest
 from agents import Agent, RunConfig, function_tool
 from agents.models.interface import Model
+from agents.retry import ModelRetryNormalizedError, RetryPolicyContext
 from botocore.exceptions import (
     SSOTokenLoadError,
     TokenRetrievalError,
@@ -27,17 +30,24 @@ from openai.types.responses import (
     ResponseOutputText,
 )
 
-from strix.config import codex
-from strix.config.models import sign_in_pause, waits_for_sign_in
+from strix.config import codex, load_settings
+from strix.config.models import DEFAULT_MODEL_RETRY
 from strix.config.settings import ActionApprovalSettings
 from strix.core import execution
-from strix.core.action_approvals import ActionApprovalGuard
+from strix.core.action_approvals import ActionApprovalGuard, _JudgeModelError
 from strix.core.agents import AgentCoordinator
 from strix.core.execution import run_agent_loop
 from strix.core.hooks import ReportUsageHooks
 from strix.core.sessions import open_agent_session
 from strix.interface.tui.runtime import ScanSession
 from strix.llm.provider_errors import SIGN_IN_LOST, classify_sign_in_loss
+from strix.llm.sign_in import (
+    deadline_stops_for_sign_in,
+    sign_in_pause,
+    wait_for_sign_in,
+    waiting_agent,
+)
+from strix.report import dedupe
 
 
 if TYPE_CHECKING:
@@ -50,10 +60,10 @@ CHATGPT = "https://chatgpt.com/backend-api/codex/responses"
 
 
 @pytest.fixture(autouse=True)
-def _own_sign_in_mode() -> Iterator[None]:
-    token = waits_for_sign_in.set(False)
+def _own_agent() -> Iterator[None]:
+    token = waiting_agent.set(None)
     yield
-    waits_for_sign_in.reset(token)
+    waiting_agent.reset(token)
 
 
 def _wrapped(cause: Exception) -> Exception:
@@ -148,10 +158,31 @@ async def test_litellm_reports_an_expired_sso_session_recognisably(
     assert classify_sign_in_loss(caught.value) == "aws_signed_out"
 
 
-def test_only_a_scan_somebody_watches_waits() -> None:
+async def test_only_a_scan_somebody_watches_waits_instead_of_retrying() -> None:
+    policy: Any = DEFAULT_MODEL_RETRY.policy
+    normalized = ModelRetryNormalizedError(status_code=500, is_network_error=True)
+    context = RetryPolicyContext(
+        error=_lost(), attempt=1, max_retries=5, stream=True, normalized=normalized
+    )
+
+    async def retries() -> bool:
+        decision = policy(context)
+        decision = await decision if inspect.isawaitable(decision) else decision
+        return bool(getattr(decision, "retry", decision))
+
     assert sign_in_pause(_lost()) is None
-    waits_for_sign_in.set(True)
+    assert await retries()
+    await _watched()
     assert sign_in_pause(_lost()) == "aws_signed_out"
+    assert not await retries()
+
+
+async def _watched() -> AgentCoordinator:
+    """This test works for the root agent of a scan somebody can sign in for."""
+    coordinator = AgentCoordinator()
+    await coordinator.register("root", "root", None)
+    waiting_agent.set((coordinator, "root"))
+    return coordinator
 
 
 # --- the pause ---------------------------------------------------------------------
@@ -329,37 +360,52 @@ class _Judge:
     def __init__(self) -> None:
         self.signed_out = True
         self.calls = 0
+        self.scripts: list[str] = []
 
-    async def evaluate(self, _state: dict[str, Any]) -> tuple[bool, str, str | None]:
+    async def evaluate(self, state: dict[str, Any]) -> tuple[bool, str, str | None]:
         self.calls += 1
+        self.scripts.extend(state["files"].values())
         if self.signed_out:
-            raise _lost()
+            raise _JudgeModelError(_lost(), MagicMock())
         return False, "safe", None
 
 
+@pytest.fixture
+def script(monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
+    files = {"/w/run.sh": "before"}
+
+    async def read(*_args: Any) -> tuple[dict[str, str], dict[str, int]]:
+        return dict(files), {}
+
+    monkeypatch.setattr("strix.core.action_approvals.command_files", read)
+    return files
+
+
 async def _guarded() -> tuple[ActionApprovalGuard, _Judge, AgentCoordinator, asyncio.Task[Any]]:
-    waits_for_sign_in.set(True)
+    coordinator = await _watched()
     judge = _Judge()
     guard = ActionApprovalGuard(ActionApprovalSettings(enabled=True))
     guard.judge = judge  # type: ignore[assignment]
-    coordinator = AgentCoordinator()
-    await coordinator.register("root", "root", None)
     context = {"agent_id": "root", "coordinator": coordinator}
-    check = asyncio.create_task(guard.check(context, "write_stdin", {"chars": "ls\n"}))
+    check = asyncio.create_task(guard.check(context, "exec_command", {"cmd": "sh run.sh"}))
     await _until(lambda: coordinator.pause_reason is not None)
     return guard, judge, coordinator, check
 
 
-async def test_an_action_waits_for_the_sign_in_instead_of_being_blocked() -> None:
+async def test_an_action_waits_for_the_sign_in_and_is_then_checked_as_it_is_now(
+    script: dict[str, str],
+) -> None:
     _guard, judge, coordinator, check = await _guarded()
     assert not check.done()
     judge.signed_out = False
+    script["/w/run.sh"] = "changed while waiting"
     await coordinator.lift_provider_pause()
     assert await asyncio.wait_for(check, 5) is None
-    assert judge.calls == 2
+    assert judge.scripts == ["before", "changed while waiting"]
     assert coordinator.statuses["root"] == "running"
 
 
+@pytest.mark.usefixtures("script")
 @pytest.mark.parametrize("how", ["agent", "budget"])
 async def test_a_waiting_action_never_runs_once_its_agent_is_stopped(how: str) -> None:
     _guard, judge, coordinator, check = await _guarded()
@@ -370,3 +416,78 @@ async def test_a_waiting_action_never_runs_once_its_agent_is_stopped(how: str) -
         await coordinator.trigger_budget_stop()
     assert "Blocked" in (await asyncio.wait_for(check, 5) or "")
     assert judge.calls == 1
+
+
+# --- tools ---------------------------------------------------------------------------
+
+
+async def test_a_tool_deadline_does_not_run_while_the_scan_waits() -> None:
+    coordinator = await _watched()
+
+    @deadline_stops_for_sign_in
+    @function_tool(timeout=0.2)
+    async def ask(give_up: bool) -> str:
+        if give_up:
+            await asyncio.sleep(5)
+        return str(await wait_for_sign_in(_lost(), seen_epoch=coordinator.resume_epoch))
+
+    call = asyncio.create_task(ask.on_invoke_tool(MagicMock(), '{"give_up": false}'))
+    await asyncio.sleep(0.6)
+    assert not call.done()
+    await coordinator.lift_provider_pause()
+    assert await asyncio.wait_for(call, 2) == "True"
+    # Without a lost sign-in the limit holds as before.
+    assert "timed out" in await ask.on_invoke_tool(MagicMock(), '{"give_up": true}')
+
+
+async def test_a_finding_is_compared_after_the_sign_in_not_filed_unchecked(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    coordinator = await _watched()
+    reply = ResponseOutputText(
+        annotations=[],
+        text='{"is_duplicate": true, "duplicate_id": "v1", "confidence": 0.9, "reason": "same"}',
+        type="output_text",
+    )
+    message = ResponseOutputMessage(
+        id="m", content=[reply], role="assistant", status="completed", type="message"
+    )
+    model = MagicMock()
+    model.get_response = AsyncMock(side_effect=[_lost(), MagicMock(output=[message])])
+    monkeypatch.setattr(dedupe, "resolve_dedupe_model", lambda *_args: model)
+    monkeypatch.setattr(dedupe, "configure_sdk_model_defaults", lambda _settings: None)
+    settings = load_settings()
+    llm = settings.llm.model_copy(update={"model": "openai/m"})
+    with_model = settings.model_copy(update={"llm": llm})
+    monkeypatch.setattr(dedupe, "load_settings", lambda: with_model)
+    monkeypatch.setattr(dedupe, "get_global_report_state", lambda: None)
+    report = {"id": "v1", "title": "IDOR", "endpoint": "/a", "target": "https://shop.example"}
+
+    check = asyncio.create_task(dedupe.check_duplicate({**report, "id": "v2"}, [report]))
+    await _until(lambda: coordinator.pause_reason is not None)
+    assert not check.done()
+    await coordinator.lift_provider_pause()
+    assert (await asyncio.wait_for(check, 5))["duplicate_id"] == "v1"
+
+
+async def test_a_tool_waits_even_if_its_agent_is_parked_for_something_else() -> None:
+    coordinator = await _watched()
+    await coordinator.set_status("root", "waiting")
+    wait = asyncio.create_task(wait_for_sign_in(_lost(), seen_epoch=0))
+    await asyncio.sleep(0.6)
+    assert not wait.done()
+    await coordinator.lift_provider_pause()
+    assert await asyncio.wait_for(wait, 2)
+    assert coordinator.statuses["root"] == "waiting"
+
+
+async def test_a_message_that_ends_the_pause_does_not_cut_off_the_waiting_tool() -> None:
+    coordinator = await _watched()
+    stream = MagicMock()
+    await coordinator.attach_runtime("root", interrupt_on_message=True, resumable=True)
+    await coordinator.attach_stream("root", stream)
+    wait = asyncio.create_task(wait_for_sign_in(_lost(), seen_epoch=0))
+    await _until(lambda: coordinator.pause_reason is not None)
+    await coordinator.send("root", {"from": "user", "content": "signed in"})
+    stream.cancel.assert_called_once_with(mode="after_turn")
+    assert await asyncio.wait_for(wait, 2)
