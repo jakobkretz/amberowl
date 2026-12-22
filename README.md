@@ -317,6 +317,8 @@ Every run directory under `amberowl_runs/<run-name>/` holds:
 | `retest.json` | Verdicts of a `--retest` run |
 | `run.json` | Run metadata: status, cost, configuration |
 
+Scans from before the rename stay in `strix_runs/<run-name>/` and still work with `--resume`, `--retest`, `view`, `report` and the listings. New scans go to `amberowl_runs/`, which holds a `.gitignore` with `*` so git leaves them alone.
+
 ```bash
 amberowl report                                   # latest run as HTML
 amberowl report my-run --format pdf               # AES-256 encrypted PDF, password printed once

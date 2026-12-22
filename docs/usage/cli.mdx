@@ -434,7 +434,7 @@ strix -n --retest amberowl_runs/app-com_1a2b/vulnerabilities.json --target https
 ## Exporting Reports
 
 Every run directory gets a self-contained `report.html` (no scripts, no external requests)
-next to `penetration_test_report.md`. `strix report` re-renders it or exports a PDF:
+next to `penetration_test_report.md`. Scans from before the rename stay in `strix_runs/<run-name>` and still work with `--resume`, `--retest`, `view` and `report`. `strix report` re-renders it or exports a PDF:
 
 ```bash
 # HTML for the latest run, written to its run directory
