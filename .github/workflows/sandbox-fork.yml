@@ -36,7 +36,7 @@ concurrency:
 
 env:
   # RuntimeSettings.image pins this tag's digest once it is published.
-  IMAGE_TAG: 1.4.2-fork.2
+  IMAGE_TAG: 1.4.2-fork.3
 
 jobs:
   # Pull requests: build and run fork-check.sh with a read-only token.
