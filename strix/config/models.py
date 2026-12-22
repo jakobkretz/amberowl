@@ -624,7 +624,8 @@ def _refuse_fixed_address(route: str, base_url: str | None, model_name: str = ""
     if base_url and (route in _FIXED_ADDRESS_ROUTES or "replicate" in model_name):
         raise ValueError(
             f"{model_name or route} cannot use a custom API address: "
-            "the request and key would go to the provider instead. Unset LLM_API_BASE (or DEDUPE_LLM_API_BASE, "
+            "the request and key would go to the provider instead. "
+            "Unset LLM_API_BASE (or DEDUPE_LLM_API_BASE, "
             "ACTION_APPROVAL_API_BASE), or use the openai/ prefix if that address is "
             "OpenAI-compatible."
         )
