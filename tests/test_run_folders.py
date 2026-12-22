@@ -4,11 +4,20 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
+import subprocess
 from typing import TYPE_CHECKING
 
 import pytest
 
-from strix.core.paths import latest_run_dir, run_dir_for, stored_run_dirs
+from strix.core.paths import (
+    create_run_dir,
+    latest_run_dir,
+    run_dir_for,
+    run_record_path,
+    shown_run_dir,
+    stored_run_dirs,
+)
 from strix.interface.viewer.server import build_runs_payload, resolve_run_dir
 from strix.report.runs import list_run_summaries
 
@@ -76,3 +85,49 @@ def test_other_folders_are_not_mixed(tmp_path: Path) -> None:
     mine = _run(tmp_path, "elsewhere", "mine")
     _run(tmp_path, "amberowl_runs", "new")
     assert stored_run_dirs(mine.parent) == [mine]
+
+
+def test_git_never_sees_the_scans(tmp_path: Path) -> None:
+    git = shutil.which("git")
+    assert git is not None
+    subprocess.run([git, "init", "-q"], check=True, cwd=tmp_path)  # noqa: S603
+    (tmp_path / ".gitignore").write_text("strix_runs/\n", encoding="utf-8")
+    create_run_dir(run_dir_for("one"))
+    (run_dir_for("one") / "vulnerabilities.json").write_text("[]", encoding="utf-8")
+    status = [git, "status", "--porcelain", "--untracked-files=all"]
+    shown = subprocess.check_output(status, cwd=tmp_path, text=True)  # noqa: S603
+    assert shown.split() == ["??", ".gitignore"]
+
+
+def test_an_own_ignore_file_is_kept(tmp_path: Path) -> None:
+    ignore = tmp_path / "amberowl_runs" / ".gitignore"
+    ignore.parent.mkdir()
+    ignore.write_text("mine\n", encoding="utf-8")
+    create_run_dir(run_dir_for("one"))
+    assert ignore.read_text(encoding="utf-8") == "mine\n"
+
+
+def test_no_ignore_file_lands_next_to_a_folder_of_ones_own(tmp_path: Path) -> None:
+    create_run_dir(tmp_path / "mine" / "one")
+    assert not (tmp_path / "mine" / ".gitignore").exists()
+
+
+def test_the_shown_path_is_where_the_run_really_is(tmp_path: Path) -> None:
+    _run(tmp_path, "strix_runs", "old")
+    assert shown_run_dir("old") == "strix_runs/old"
+    assert shown_run_dir("new") == "amberowl_runs/new"
+
+
+def test_a_run_that_cannot_be_read_does_not_break_the_list(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    good = _run(tmp_path, "amberowl_runs", "good")
+    _run(tmp_path, "amberowl_runs", "locked")
+
+    def record(run_dir: Path) -> Path:
+        if run_dir.name == "locked":
+            raise PermissionError
+        return run_record_path(run_dir)
+
+    monkeypatch.setattr("strix.core.paths.run_record_path", record)
+    assert stored_run_dirs(good.parent) == [good]

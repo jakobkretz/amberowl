@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 from pathlib import Path
 
 
@@ -18,6 +19,22 @@ def run_dir_for(run_name: str, *, cwd: Path | None = None) -> Path:
     run_dir = base / RUNS_DIR_NAME / run_name
     old = base / OLD_RUNS_DIR_NAME / run_name
     return old if not run_dir.exists() and run_record_path(old).is_file() else run_dir
+
+
+def shown_run_dir(run_name: str) -> str:
+    """The directory of a run as people type it, from the current folder."""
+    return run_dir_for(run_name).relative_to(Path.cwd()).as_posix()
+
+
+def create_run_dir(run_dir: Path) -> None:
+    """Create it, and keep git and source uploads away from the folder it is in.
+
+    Scans are often started inside a project, and findings must not end up in its history.
+    """
+    run_dir.mkdir(parents=True, exist_ok=True)
+    ignore = run_dir.parent / ".gitignore"
+    if run_dir.parent.name == RUNS_DIR_NAME and not ignore.exists():
+        ignore.write_text("*\n", encoding="utf-8")
 
 
 def runtime_state_dir(run_dir: Path) -> Path:
@@ -45,8 +62,9 @@ def stored_run_dirs(base: Path) -> list[Path]:
     for folder in with_old_folder(base):
         if folder.is_dir():
             for child in folder.iterdir():
-                if run_record_path(child).is_file():
-                    found.setdefault(child.name, child)
+                with contextlib.suppress(OSError):  # not ours to read, or gone meanwhile
+                    if run_record_path(child).is_file():
+                        found.setdefault(child.name, child)
     return list(found.values())
 
 
