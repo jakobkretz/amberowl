@@ -18,6 +18,7 @@ from strix.core.scope_policy import parse_rules
 from strix.core.secrets_vault import get_vault, register_secret_specs
 from strix.core.traffic import MAX_RATE_LIMIT, MIN_RATE_LIMIT
 from strix.fork_version import display_version
+from strix.interface.branding import APP_NAME, command
 from strix.interface.fork_update import self_update
 from strix.interface.scan_setup import (
     HOST_GATEWAY_HOSTNAME,
@@ -91,7 +92,8 @@ def instruction_size_note(instruction: str | None) -> str | None:
 
 def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Strix Multi-Agent Cybersecurity Penetration Testing Tool",
+        prog=command(),
+        description="amberowl: penetration tests by a team of AI agents",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
@@ -136,14 +138,6 @@ Examples:
   # Extra files placed in the sandbox workspace
   strix --target ./my-project --workspace-file ./wordlist.txt
   strix --target https://app.com --workspace-file ./openapi.yaml:specs/openapi.yaml
-
-Strix Cloud:
-  strix cloud login
-  strix cloud scans start --source . --yes --wait
-  strix cloud                      # list every cloud resource
-
-  Run a pentest in Strix Cloud     https://app.strix.ai
-  Try Strix Enterprise             https://strix.ai/demo
         """,
     )
     # Show the examples under the name strix was started as (a pipx --suffix,
@@ -155,13 +149,13 @@ Strix Cloud:
         "-v",
         "--version",
         action="version",
-        version=f"strix {display_version(get_version())}",
+        version=f"{APP_NAME} {display_version(get_version())}",
     )
 
     parser.add_argument(
         "--update",
         action="store_true",
-        help="Update amberowl (this fork of Strix) to the latest version on main and exit. "
+        help="Update amberowl to the latest version on main and exit. "
         "A checkout on main is fast-forwarded with git pull --ff-only; pipx, uv "
         "and pip installs are reinstalled from the fork's repository.",
     )
@@ -232,7 +226,7 @@ Strix Cloud:
         help="Place a file from this machine into the sandbox workspace before the scan "
         "starts, for example a wordlist, an API specification, or notes. Repeat the option "
         "for more files. DEST is the path inside /workspace and defaults to the file name "
-        "(for example '--workspace-file ./wordlist.txt:lists/wordlist.txt'). Strix copies "
+        "(for example '--workspace-file ./wordlist.txt:lists/wordlist.txt'). amberowl copies "
         "the file into the sandbox, outside every target directory. The agent can edit the "
         "copy. The file on this machine does not change.",
     )
