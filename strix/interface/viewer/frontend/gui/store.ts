@@ -166,6 +166,9 @@ export interface ScanState {
   past?: string;
   /** The current scan waits for an approval or a sign-in while this tab shows another one. */
   current_needs_you?: boolean;
+  /** Only with `past`: that scan can go on, once no other one runs. */
+  unfinished?: boolean;
+  on_start_page?: boolean;
 }
 
 /** One stored scan of the current folder. */
@@ -266,6 +269,29 @@ export interface Launch {
   brief: string | null;
   scan_mode: string;
   max_budget_usd: number | null;
+}
+
+/** A stored scan that goes on, with everything it brings along itself. */
+export interface Continued {
+  resume: string;
+  connection: ModelConnection;
+  max_budget_usd: number | null;
+}
+
+/** What someone has to see before a stored scan goes on. */
+export interface StoredScan {
+  name: string;
+  targets: string[];
+  folders: string[];
+  files: string[];
+  accounts: string[];
+  secrets: string[];
+  hard_scope: boolean;
+  scope_allow: string[];
+  scope_passage: string[];
+  scan_mode: string;
+  brief: string;
+  spent: number;
 }
 
 export interface Agent {
@@ -504,7 +530,9 @@ export const cancelStep = () => send("setup.cancel", {});
 export const signInAgain = (device_code = false) => send("signin.start", { device_code });
 export const cancelSignIn = () => send("signin.cancel", {});
 export const resumeAfterSignIn = () => send("signin.resume", {});
-export const launch = (scan: Launch) => send("setup.launch", scan);
+export const launch = (scan: Launch | Continued) => send("setup.launch", scan);
+
+export const storedScan = (name: string) => send("setup.stored_scan", { name }) as Promise<StoredScan>;
 
 export const listRuns = () => send("runs.list", {}) as Promise<{ folder: string; total: number; runs: RunSummary[] }>;
 
@@ -525,6 +553,16 @@ export async function openRun(name: string) {
   // Not a step in the history: going back would skip these questions.
   history.replaceState(null, "", addressOf(name));
   location.reload();
+}
+
+const CONTINUE_KEY = "amberowl-continue";
+export const toContinue = () => sessionStorage.getItem(CONTINUE_KEY) ?? "";
+export const forgetContinue = () => sessionStorage.removeItem(CONTINUE_KEY);
+
+/** Go to the start page, which then asks only for the model. */
+export async function continueRun(name: string) {
+  sessionStorage.setItem(CONTINUE_KEY, name);
+  await openRun("");
 }
 
 /** End this scan and come back to the start page. */

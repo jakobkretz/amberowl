@@ -20,6 +20,7 @@ from strix.core.auth_profiles import (
     register_auth_profiles,
     summarize_auth_profiles,
 )
+from strix.core.run_lock import release_runs
 from strix.core.scope_policy import parse_rules
 from strix.core.secrets_vault import get_vault
 from strix.interface.scan_setup import HOST_GATEWAY_HOSTNAME, PREFLIGHT_QUESTION
@@ -447,6 +448,7 @@ class ScanSetup:
         vault = get_vault()
         known = set(vault.names())
         shown = {key: getattr(controller, key) for key in _SHOWN}
+        given = dict(vars(session.args))
         continued = await asyncio.to_thread(continued_args, session.args, name)
         continued.max_budget_usd = budget
         continued.max_turns = controller.max_turns
@@ -459,6 +461,9 @@ class ScanSetup:
             await self._start(environment, [])
         except BaseException:
             session.continued = None
+            vars(session.args).clear()
+            vars(session.args).update(given)
+            release_runs()
             for key, value in shown.items():
                 setattr(controller, key, value)
             vault.forget(set(vault.names()) - known)
