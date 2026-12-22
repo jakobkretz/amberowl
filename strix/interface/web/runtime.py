@@ -17,6 +17,7 @@ from rich.console import Console
 from strix.interface.terminal_text import sanitize_terminal_text
 from strix.interface.tui.runtime import ScanSession
 from strix.interface.web.server import WebServer
+from strix.interface.web.setup import ScanSetup
 
 
 if TYPE_CHECKING:
@@ -33,7 +34,8 @@ class WebRuntime(ScanSession):
         self, args: argparse.Namespace, listener: socket.socket, *, open_browser: bool
     ) -> None:
         super().__init__(args)
-        self.web = WebServer(self.controller, listener)
+        self.setup = ScanSetup(self) if self.controller.setup_mode else None
+        self.web = WebServer(self.controller, listener, self.setup)
         self._open_browser = open_browser
         self._quit_requested = asyncio.Event()
         self._console = Console(file=sys.stdout)
@@ -73,10 +75,14 @@ class WebRuntime(ScanSession):
             contextlib.redirect_stderr(sink),
         ):
             try:
-                self.init_run_state()
+                if self.setup is None:
+                    self.init_run_state()
                 await self.web.start()
                 self._announce()
-                self.start_scan()
+                if self.setup is None:
+                    self.start_scan()
+                else:
+                    self.setup.check_configured()
                 sync_task = asyncio.create_task(self.sync_state())
                 await self._quit_requested.wait()
             finally:
@@ -87,7 +93,8 @@ class WebRuntime(ScanSession):
                     raise self.scan_error
 
     async def _finish(self, sync_task: asyncio.Task[None] | None) -> None:
-        self._console.print("Stopping the scan...", style="dim")
+        if self.scan_task is not None:
+            self._console.print("Stopping the scan...", style="dim")
         teardown = asyncio.create_task(self._tear_down(sync_task))
         try:
             await asyncio.shield(teardown)
@@ -100,6 +107,9 @@ class WebRuntime(ScanSession):
     async def _tear_down(self, sync_task: asyncio.Task[None] | None) -> None:
         try:
             await self.web.stop_accepting()
+            if self.setup is not None:
+                self._stop_preparing.set()
+                await self.setup.close()
             await self._cancel_tasks(sync_task)
         finally:
             try:

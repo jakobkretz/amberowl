@@ -32,6 +32,8 @@ export AWS_REGION="us-east-1"
 
 Automatically uses instance role credentials.
 
+With `strix gui` and no target, the start page can use an existing AWS profile and region. It cannot sign in to AWS SSO, so run `aws sso login --profile your-profile` first.
+
 ## Example Models
 
 Use any model on AWS Bedrock with the format `bedrock/<model-id>`:

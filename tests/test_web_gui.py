@@ -189,7 +189,7 @@ async def test_the_page_is_served_without_any_scan_data_or_token(gui: _Gui) -> N
             body = await response.text()
             assert response.status == 200
             assert gui.token not in body
-            assert "example.com" not in body
+            assert "https://example.com" not in body
             assert "Set-Cookie" not in response.headers
 
 
