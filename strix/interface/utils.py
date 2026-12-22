@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -23,6 +24,7 @@ from rich.text import Text
 
 from strix.config import load_settings
 from strix.core.auth_profiles import AuthProfile
+from strix.core.paths import run_dir_for
 from strix.core.runner import has_source_targets
 from strix.interface.branding import PANEL_TITLE
 from strix.interface.terminal_text import sanitize_terminal_text
@@ -532,9 +534,23 @@ def _derive_target_label_for_run_name(targets_info: list[dict[str, Any]] | None)
     return str(original or "pentest")
 
 
-def generate_run_name(targets_info: list[dict[str, Any]] | None = None) -> str:
+def chosen_run_name(text: str) -> str:
+    """The folder name for a name someone typed."""
+    plain = unicodedata.normalize("NFKD", text.replace("ß", "ss")).encode("ascii", "ignore")
+    name = re.sub(r"[^a-z0-9]+", "-", plain.decode().lower()).strip("-")
+    if not name:
+        raise ValueError("The name of the scan needs a letter or a digit")
+    return name[:60].rstrip("-")
+
+
+def generate_run_name(
+    targets_info: list[dict[str, Any]] | None = None, chosen_name: str = ""
+) -> str:
+    """``chosen_name`` as it is, unless a run has it already."""
+    if chosen_name and not run_dir_for(chosen_name).exists():
+        return chosen_name
     base_label = _derive_target_label_for_run_name(targets_info)
-    slug = _slugify_for_run_name(base_label)
+    slug = chosen_name or _slugify_for_run_name(base_label)
 
     random_suffix = secrets.token_hex(2)
 
