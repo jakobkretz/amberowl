@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import logging
 import mimetypes
+import re
 import secrets
 import threading
 import webbrowser
@@ -267,10 +268,11 @@ def _make_handler(state: _ViewerState) -> type[BaseHTTPRequestHandler]:
             from strix.interface.viewer.report_pdf import generate_report_pdf
 
             content = generate_report_pdf(run_dir)
+            name = re.sub(r"[^A-Za-z0-9._-]", "-", run_dir.name)
             self.send_response(HTTPStatus.OK)
             self.send_header("Content-Type", "application/pdf")
             self.send_header("Content-Length", str(len(content)))
-            self.send_header("Content-Disposition", 'attachment; filename="report.pdf"')
+            self.send_header("Content-Disposition", f'attachment; filename="report-{name}.pdf"')
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
             self.wfile.write(content)

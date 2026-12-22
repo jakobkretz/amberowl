@@ -169,13 +169,7 @@ export async function fetchAll(runName?: string | null): Promise<LoadedRun> {
   return { summary, raw, finished, vulnerabilities, reportMarkdown, transcript };
 }
 
-// ---------------------------------------------------------------------------
-// Run history + email auth + report send
-//
-// These endpoints back the "Your runs" sidebar section. Auth and report-send
-// responses carry a meaningful JSON body on non-2xx statuses (an ``error``
-// code), so they read the body regardless of status rather than throwing.
-// ---------------------------------------------------------------------------
+// Run history, steering and the PDF report.
 
 export interface RunSeverityCounts {
   critical: number;

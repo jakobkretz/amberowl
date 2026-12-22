@@ -73,7 +73,7 @@ export default function PastRunsView({
   activeRun,
   onSelectRun,
 }: PastRunsViewProps) {
-  if (!runs) return null;
+  if (!runs) return <p className="text-sm text-[#888]">The list of past runs could not be loaded.</p>;
 
   if (runs.runs.length === 0) {
     return (

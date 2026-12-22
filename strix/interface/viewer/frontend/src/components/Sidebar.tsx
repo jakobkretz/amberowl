@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { AlertTriangle, Bot, Download, History } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { reportPdfUrl } from "@/data/serverSource";

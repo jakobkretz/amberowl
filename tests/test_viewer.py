@@ -490,7 +490,7 @@ def test_the_report_is_downloaded_as_a_pdf(tmp_path: Path, monkeypatch: pytest.M
         with urllib.request.urlopen(request) as response:  # noqa: S310  # nosec B310
             assert response.read().startswith(b"%PDF-")
             assert response.headers["Content-Type"] == "application/pdf"
-            assert response.headers["Content-Disposition"].startswith("attachment")
+            assert response.headers["Content-Disposition"] == 'attachment; filename="report-done.pdf"'
             assert response.headers["Cache-Control"] == "no-store"
         assert _get_status(f"{url}/api/report/pdf?run=nope", cookie=cookie) == 404
     finally:
