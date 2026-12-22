@@ -44,17 +44,24 @@ export interface ModelConnection {
   aws_region: string;
 }
 
+export type Service = "aws" | "chatgpt";
+
 export interface SetupState {
-  phase: "idle" | "connecting" | "launching";
+  phase: "idle" | "connecting" | "signing_in" | "launching";
   error: string;
   /** The step the error belongs to. */
   failed_step: "" | SetupState["phase"];
   verified: ModelConnection | null;
+  /** Where to confirm a running sign-in. */
+  sign_in: { url: string; code: string } | null;
+  signed_in: "" | Service;
+  chatgpt_signed_in: boolean;
 }
 
 export interface Defaults extends ModelConnection {
   has_key: boolean;
-  aws_profiles: { name: string; region: string }[];
+  chatgpt_signed_in: boolean;
+  aws_profiles: { name: string; region: string; sso: boolean }[];
   targets: string[];
   brief: string;
   /** Length of a brief from the command line that is too long to edit here. */
@@ -260,7 +267,8 @@ export const stopAgent = (agent_id: string) => send("agent.stop", { agent_id });
 
 export const setupDefaults = () => send("setup.defaults", {}) as Promise<Defaults>;
 export const connectModel = (connection: ModelConnection & { api_key: string }) => send("setup.connect", connection);
-export const cancelCheck = () => send("setup.cancel", {});
+export const signIn = (service: Service, aws_profile = "") => send("setup.sign_in", { service, aws_profile });
+export const cancelStep = () => send("setup.cancel", {});
 export const launch = (scan: Launch) => send("setup.launch", scan);
 
 export async function quit() {

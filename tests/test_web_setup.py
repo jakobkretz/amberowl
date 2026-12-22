@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 import aiohttp
 import pytest
 
-from strix.config import loader
+from strix.config import codex, loader
 from strix.core.secrets_vault import get_vault
 from strix.interface import utils
 from strix.interface.cli_args import parse_arguments
@@ -47,7 +47,9 @@ def _own_environment(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterato
         if name.startswith(("STRIX_LLM", "LLM_", "OPENAI_", "AWS_")):
             del os.environ[name]
     os.environ["AWS_CONFIG_FILE"] = str(tmp_path / "aws-config")
+    monkeypatch.setattr(codex, "read_record", lambda: None)
     monkeypatch.setattr(loader, "_DEFAULT_PATH", tmp_path / "cli-config.json")
+    monkeypatch.setattr(loader, "_override", None)
     monkeypatch.setattr(loader, "_cached", None)
     yield
     os.environ.clear()

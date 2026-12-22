@@ -55,7 +55,8 @@ strix (console script) -> interface/main.py: main
 | `web/runtime.py` | Keeps the scan running until quit; prints the link, opens the browser, stops the scan | `WebRuntime`, `run_web_gui` |
 | `web/server.py` | Loopback HTTP and WebSocket server; token check, Host and Origin checks, security headers, tab limit | `WebServer`, `bind_loopback`, `MAX_TABS` |
 | `web/client.py` | One tab speaking the TUI protocol over a WebSocket; command allow list; sends the event log last, in pieces | `WebClient`, `TabController`, `ALLOWED_COMMANDS`, `SHOWN_COLLECTIONS`, `_send_events` |
-| `web/setup.py` | Start page for `strix gui` without a target: defaults, model test, targets, scope, brief, launch; one step at a time | `ScanSetup`, `SETUP_COMMANDS`, `_wanted_connection`, `_launch` |
+| `web/setup.py` | Start page for `strix gui` without a target: defaults, model test, sign-in (`setup.sign_in`), targets, scope, brief, launch; one step at a time | `ScanSetup`, `SETUP_COMMANDS`, `_wanted_connection`, `_begin_sign_in`, `_launch` |
+| `web/signin.py` | Sign-ins of the start page: AWS SSO device sign-in for a profile in `~/.aws/config` (tokens into `~/.aws/sso/cache`) and the ChatGPT sign-in on port 1455 | `sign_in_to_aws`, `sign_in_to_chatgpt`, `sso_config` |
 | `web/connection.py` | Model connection as environment values; key reuse per provider and address; side-model check; take-over of the environment at start | `Connection`, `connection_env`, `with_known_key`, `side_model_problem`, `adopt` |
 | `web/model_check.py` | Tries a model connection in a child process and prints the result as JSON | `check_model`, `main` |
 | `web/static/` | The built page (`index.html`, `app.js`, `app.css`); committed, holds no scan data | none (generated) |

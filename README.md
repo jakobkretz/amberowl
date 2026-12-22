@@ -175,14 +175,14 @@ For CI and scripts add `-n` (headless): exit code `2` means findings at the gate
 ### Local Web GUI (Preview)
 
 - **Scan in the browser** - `amberowl gui -t TARGET` runs a scan and shows it on a local page: scan state, target, model, cost, agents, findings, stop and quit. Every scan flag works except `-n`
-- **Start page** - `amberowl gui` without a target opens a page for the model (tested before use), targets, optional enforced scope, brief, depth and budget. Scan flags on the command line fill it in
+- **Start page** - `amberowl gui` without a target opens a page for the model (tested before use), targets, optional enforced scope, brief, depth and budget. Scan flags on the command line fill it in. For a ChatGPT model, or a Bedrock model with an AWS SSO profile, the page can also sign in: it shows a code and an address to open, and the tokens are saved where the `aws` CLI and `strix auth` keep them, so you then test the model
 - **Live activity** - Each agent's messages, tool calls and terminal output, with a "Messages only" filter. The activity arrives in the background, so the scan and approvals never wait for it
 - **Chat with any agent** - A message interrupts the agent's current step. A message to an agent that is paused at the budget limit resumes the scan and its spending. Quick replies fit the moment: answers when an agent asks a question, next steps when a scan completes or an agent fails. They are fixed texts on the page
 - **Findings** - Evidence, proof of concept and fix for each finding. "Ask about this finding" starts a question about it
 - **Approvals** - Each card names the kind of risk and offers "Block and suggest" replies. You can also write your own note of up to 500 characters, which the agent reads with the refusal. Approvals that wait are queued, and a long action has to be read to its end before it can be allowed
 - **Stop one agent** - Stops that agent and the agents it started
 - **Owl header** - The owl's eyes show the state: watching, alert when an approval waits, asleep when the scan has ended. On narrow screens the page switches between agents, activity and findings
-- **Not there yet** - AWS SSO sign-in on the start page; run `aws sso login --profile NAME` first
+- **Not there yet** - the start page cannot create an AWS profile; the profile must already be in `~/.aws/config`
 - **Local only** - the page listens on 127.0.0.1 and accepts up to four tabs. The printed link is the only way in, and anyone with it can steer and stop the scan, so keep it to yourself. The scan goes on when the tab closes and ends with the stop button, with Ctrl-C or when the terminal closes. The GUI contacts no Strix service of its own
 
 ```bash

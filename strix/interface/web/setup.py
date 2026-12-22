@@ -12,9 +12,8 @@ from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import urlsplit
 
 from botocore.exceptions import BotoCoreError
-from botocore.session import Session
 
-from strix.config import load_settings
+from strix.config import codex, load_settings
 from strix.core.scope_policy import parse_rules
 from strix.core.secrets_vault import get_vault
 from strix.interface.tui.backend.projection import SCAN_MODES
@@ -27,6 +26,12 @@ from strix.interface.web.connection import (
     with_known_key,
 )
 from strix.interface.web.model_check import check_model
+from strix.interface.web.signin import (
+    read_aws_config,
+    sign_in_to_aws,
+    sign_in_to_chatgpt,
+    sso_config,
+)
 
 
 if TYPE_CHECKING:
@@ -36,7 +41,9 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-SETUP_COMMANDS = frozenset({"setup.defaults", "setup.connect", "setup.cancel", "setup.launch"})
+SETUP_COMMANDS = frozenset(
+    {"setup.defaults", "setup.connect", "setup.sign_in", "setup.cancel", "setup.launch"}
+)
 MAX_TARGETS = 50
 MAX_BRIEF = 40_000
 # A longer brief from the command line is used, but too big to edit in the page.
@@ -96,13 +103,17 @@ def _budget(payload: dict[str, Any]) -> float | None:
 
 def _aws_profiles() -> list[dict[str, Any]]:
     try:
-        config = cast("Any", Session()).full_config
+        config = read_aws_config()
     except (BotoCoreError, OSError):
         logger.warning("could not read the AWS configuration", exc_info=True)
         return []
     profiles = cast("dict[str, dict[str, Any]]", config.get("profiles", {}))
     return [
-        {"name": name, "region": str(profile.get("region", ""))}
+        {
+            "name": name,
+            "region": str(profile.get("region", "")),
+            "sso": sso_config(config, name) is not None,
+        }
         for name, profile in sorted(profiles.items())
     ][:200]
 
@@ -110,7 +121,11 @@ def _aws_profiles() -> list[dict[str, Any]]:
 class ScanSetup:
     """What the start page may do, one step at a time, whichever tab asks."""
 
-    def __init__(self, session: ScanSession) -> None:
+    def __init__(self, session: ScanSession, *, opens_browser: bool = False) -> None:
+        self._opens_browser = opens_browser
+        self._sign_in: dict[str, str] | None = None
+        self._signed_in = ""
+        self._chatgpt = False
         self._session = session
         self._controller = session.controller
         self._startup = dict(os.environ)
@@ -129,6 +144,9 @@ class ScanSetup:
             "phase": self.phase,
             "error": self.error,
             "failed_step": self._failed_step if self.error else "",
+            "sign_in": self._sign_in,
+            "signed_in": self._signed_in,
+            "chatgpt_signed_in": self._chatgpt,
             "verified": self._public(verified) if verified else None,
         }
 
@@ -148,13 +166,15 @@ class ScanSetup:
         if command == "setup.defaults":
             return await self._defaults()
         if command == "setup.cancel":
-            if self.phase == "connecting" and self._task is not None:
+            if self.phase in {"connecting", "signing_in"} and self._task is not None:
                 self._task.cancel()
             return {}
         if self.phase != "idle":
             raise RuntimeError("Another step is still running")
         if command == "setup.connect":
             self.connect(self._wanted_connection(payload))
+        elif command == "setup.sign_in":
+            self._begin_sign_in(payload)
         else:
             self._launch(payload)
         return {}
@@ -165,6 +185,7 @@ class ScanSetup:
         return {
             **self._public(self._known),
             "has_key": bool(self._known.api_key and (self._known.model or self._known.api_base)),
+            "chatgpt_signed_in": await asyncio.to_thread(codex.read_record) is not None,
             "aws_profiles": await asyncio.to_thread(_aws_profiles),
             "targets": list(self._controller.targets),
             "brief": brief if len(brief) <= _MAX_EDITABLE_BRIEF else "",
@@ -217,6 +238,28 @@ class ScanSetup:
             self._known = wanted
             self._environment = environment
 
+    def _begin_sign_in(self, payload: dict[str, Any]) -> None:
+        service = payload.get("service")
+        if service == "chatgpt":
+            step = sign_in_to_chatgpt(self._show_sign_in, opens=self._opens_browser)
+        elif service == "aws":
+            profile = _text(payload, "aws_profile", 128)
+            if not profile:
+                raise ValueError("Choose an AWS profile first")
+            step = sign_in_to_aws(profile, self._show_sign_in, opens=self._opens_browser)
+        else:
+            raise ValueError("Unknown sign-in")
+        self._begin("signing_in", self._complete_sign_in(step, service))
+
+    async def _complete_sign_in(self, step: Coroutine[Any, Any, None], service: str) -> None:
+        await step
+        self._signed_in = service
+        self._chatgpt = self._chatgpt or service == "chatgpt"
+
+    def _show_sign_in(self, url: str, code: str) -> None:
+        self._sign_in = {"url": url, "code": code}
+        self._controller.notify_changed()
+
     # --- start ---
 
     def _launch(self, payload: dict[str, Any]) -> None:
@@ -258,6 +301,7 @@ class ScanSetup:
     def _begin(self, phase: str, step: Coroutine[Any, Any, None]) -> None:
         self.phase = phase
         self.error = ""
+        self._signed_in = ""
         self._failed_step = phase
         self._task = asyncio.create_task(self._run(step))
         # Not in _run: a task cancelled before its first step never gets there.
@@ -273,6 +317,7 @@ class ScanSetup:
 
     def _finished(self, step: Coroutine[Any, Any, None]) -> None:
         step.close()
+        self._sign_in = None
         self.phase = "idle"
         self._controller.notify_changed()
 

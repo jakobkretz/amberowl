@@ -7,8 +7,6 @@ import contextlib
 import logging
 import os
 import sys
-import threading
-import webbrowser
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -18,6 +16,7 @@ from strix.interface.terminal_text import sanitize_terminal_text
 from strix.interface.tui.runtime import ScanSession
 from strix.interface.web.server import WebServer
 from strix.interface.web.setup import ScanSetup
+from strix.interface.web.signin import open_in_browser
 
 
 if TYPE_CHECKING:
@@ -34,7 +33,9 @@ class WebRuntime(ScanSession):
         self, args: argparse.Namespace, listener: socket.socket, *, open_browser: bool
     ) -> None:
         super().__init__(args)
-        self.setup = ScanSetup(self) if self.controller.setup_mode else None
+        self.setup = (
+            ScanSetup(self, opens_browser=open_browser) if self.controller.setup_mode else None
+        )
         self.web = WebServer(self.controller, listener, self.setup)
         self._open_browser = open_browser
         self._quit_requested = asyncio.Event()
@@ -62,8 +63,7 @@ class WebRuntime(ScanSession):
             style="dim",
         )
         if self._open_browser:
-            # A text-mode browser blocks until it is closed, so never wait for it.
-            threading.Thread(target=_open_url, args=(self.web.url,), daemon=True).start()
+            open_in_browser(self.web.url)
 
     async def run(self) -> None:
         sync_task: asyncio.Task[None] | None = None
@@ -116,13 +116,6 @@ class WebRuntime(ScanSession):
                 await self.quit()
             finally:
                 await self.web.close()
-
-
-def _open_url(url: str) -> None:
-    try:
-        webbrowser.open(url)
-    except Exception:  # noqa: BLE001 - the link is printed as well
-        logger.debug("could not open the browser", exc_info=True)
 
 
 async def run_web_gui(

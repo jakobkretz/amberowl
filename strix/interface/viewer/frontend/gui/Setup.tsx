@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Check, LoaderCircle, Play } from "lucide-react";
-import { cancelCheck, connectModel, launch, setupDefaults, useStore, type Defaults, type SetupState } from "./store";
+import { cancelStep, connectModel, launch, setupDefaults, signIn, useStore, type Defaults, type SetupState } from "./store";
 
 const MODELS = [
   ["Bedrock", "bedrock/", "AWS model ID, for example bedrock/us.anthropic.claude-…"],
   ["Anthropic", "anthropic/", "Model name after the slash"],
   ["OpenAI", "openai/", "Model name after the slash"],
+  ["ChatGPT", "chatgpt/", "Runs on your ChatGPT plan, no API key needed"],
   ["OpenRouter", "openrouter/", "Vendor and model after the slash"],
   ["Ollama", "ollama/", "Local model; set the API address, usually http://localhost:11434"],
 ];
@@ -65,9 +66,14 @@ function Form({ setup, defaults }: { setup: SetupState; defaults: Defaults }) {
   const { verified, phase } = setup;
   const idle = phase === "idle";
   const connecting = phase === "connecting";
+  const signingIn = phase === "signing_in";
+  const chatgpt = model.trim().startsWith("chatgpt/");
+  const service = chatgpt ? "chatgpt" : bedrock && defaults.aws_profiles.some(({ name, sso }) => sso && name === profile.trim()) ? "aws" : "";
+  const typedKey = chatgpt ? "" : key;
+  const serviceName = chatgpt ? "ChatGPT" : "AWS";
   const launching = phase === "launching";
   // A key typed after the test has not been tested, so it counts as a change.
-  const ready = !!verified && !key && verified.model === model.trim() && verified.api_base === base.trim()
+  const ready = !!verified && !typedKey && verified.model === model.trim() && verified.api_base === (chatgpt ? "" : base.trim())
     && (!bedrock || (verified.aws_profile === profile.trim() && verified.aws_region === region.trim()));
   const wanted = lines(targets);
   const budgetValid = !budget.trim() || Number(budget) > 0;
@@ -96,16 +102,16 @@ function Form({ setup, defaults }: { setup: SetupState; defaults: Defaults }) {
   const test = (event: FormEvent) => {
     event.preventDefault();
     if (!idle || !model.trim()) return;
-    if (key && keyFor.current && keyFor.current !== provider(model)) {
+    if (typedKey && keyFor.current && keyFor.current !== provider(model)) {
       setKey("");
       setProblemAt("connecting");
       setProblem(`The key was typed for ${keyFor.current}. Enter the one for ${provider(model) || "this model"}.`);
       return;
     }
     void attempt("connecting", connectModel({
-      model, api_key: key, api_base: base,
+      model, api_key: typedKey, api_base: chatgpt ? "" : base,
       aws_profile: bedrock ? profile : "", aws_region: bedrock ? region : "",
-    }).then(() => { tested.current = key; }));
+    }).then(() => { tested.current = typedKey; }));
   };
   const start = () => {
     if (!idle || missing.length) return;
@@ -164,30 +170,42 @@ function Form({ setup, defaults }: { setup: SetupState; defaults: Defaults }) {
                   </label>
                 </div>
               )}
-              <div className="pair">
+              {!chatgpt && <div className="pair">
                 <label>API key
                   <input type="password" value={key} onChange={(event) => { keyFor.current = provider(model); setKey(event.target.value); }} placeholder={defaults.has_key || verified ? "Keep the current key" : bedrock ? "Not needed with a profile" : "Only sent to this provider"} autoComplete="off" />
                 </label>
                 <label>API address (optional)
                   <input value={base} onChange={(event) => setBase(event.target.value)} placeholder="Provider default" autoComplete="off" spellCheck={false} />
                 </label>
-              </div>
+              </div>}
               <p className="hint">Model, key and address are saved in your settings file when the scan starts, like values from the shell.{bedrock && " The AWS profile is not saved."}</p>
             </fieldset>
             <div className="actions">
               {/* Stays in place while a test runs, so the keyboard focus does. */}
               <button ref={testButton} type="submit" className={ready ? "" : "primary"} aria-disabled={!idle} disabled={!model.trim()}>{ready ? "Test again" : "Test the model"}</button>
-              {connecting && (
+              {service && (
+                <button type="button" aria-disabled={!idle} onClick={() => idle && void attempt("signing_in", signIn(service, profile.trim()))}>
+                  {chatgpt && (defaults.chatgpt_signed_in || setup.chatgpt_signed_in) ? "Sign in again" : `Sign in to ${serviceName}`}
+                </button>
+              )}
+              {(connecting || signingIn) && (
                 <button type="button" onClick={() => {
                   testButton.current?.focus();
-                  void attempt("connecting", cancelCheck());
+                  void attempt("connecting", cancelStep());
                 }}>Cancel</button>
               )}
               <span className={`status ${connecting ? "" : "running"}`} role="status">
-                {connecting ? <><LoaderCircle className="spin" aria-hidden="true" /> Asking the model…</> : ready && "The model answers."}
+                {connecting ? <><LoaderCircle className="spin" aria-hidden="true" /> Asking the model…</> : signingIn ? <><LoaderCircle className="spin" aria-hidden="true" /> Waiting for the sign-in…</> : service && setup.signed_in === service ? "Signed in. Now test the model." : ready && "The model answers."}
               </span>
             </div>
-            {failure("connecting")}
+            {setup.sign_in && (
+              <div className="sign-in">
+                {setup.sign_in.code && <p>Check that the browser shows this code: <strong>{setup.sign_in.code}</strong></p>}
+                <p className="hint">If no browser window opened, copy this address into one:</p>
+                <code>{setup.sign_in.url}</code>
+              </div>
+            )}
+            {failure("connecting") || failure("signing_in")}
           </form>
         </Step>
         <Step number={2} title="Targets and scope" done={wanted.length > 0}>

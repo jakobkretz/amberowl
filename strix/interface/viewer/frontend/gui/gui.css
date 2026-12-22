@@ -195,6 +195,10 @@ main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(200p
 .launch { position: sticky; top: 0; }
 .start { justify-content: center; padding: 11px 14px; }
 .step .status { display: inline-flex; align-items: center; gap: 6px; }
+.sign-in { display: grid; gap: 6px; padding: 12px; border: 1px solid var(--amber); border-radius: 8px; }
+.sign-in p { margin: 0; }
+.sign-in strong { color: var(--amber); font: 600 17px var(--font-geist-mono); }
+.sign-in code { font: 13px/1.5 var(--font-geist-mono); overflow-wrap: anywhere; user-select: all; }
 .spin { width: 15px; height: 15px; animation: spin 900ms linear infinite; }
 @keyframes spin { to { transform: rotate(1turn); } }
 
