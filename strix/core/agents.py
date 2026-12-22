@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, cast
 
 from strix.core.sessions import session_write_lock
+from strix.llm.provider_errors import SIGN_IN_LOST
 
 
 if TYPE_CHECKING:
@@ -21,6 +22,7 @@ if TYPE_CHECKING:
     from agents.memory import Session
 
     from strix.core.action_approvals import ActionApprovalGuard
+    from strix.llm.provider_errors import SignInLoss
 
 logger = logging.getLogger(__name__)
 
@@ -181,13 +183,21 @@ class AgentCoordinator:
         await self._maybe_snapshot()
         return True
 
-    async def pause_for_provider(self, agent_id: str, reason: str, detail: str) -> int:
-        """Pause the whole scan because the LLM provider account is out of budget.
+    async def pause_for_provider(
+        self, agent_id: str, reason: str, detail: str, *, seen_epoch: int | None = None
+    ) -> int:
+        """Pause the whole scan because the LLM provider needs a person: no budget or no sign-in.
 
         ``agent_id`` parks now with its failed call still pending; every other
         agent parks before its next call. Returns the ``resume_epoch`` to wait on.
+
+        ``seen_epoch`` is the epoch from before the failed call. If the scan was
+        resumed since, the failure is old news: nothing pauses, and waiting on the
+        returned epoch ends at once, so the call simply goes out again.
         """
         async with self._lock:
+            if seen_epoch is not None and seen_epoch != self._resume_epoch:
+                return seen_epoch
             first = self._pause_reason is None
             self._budget_paused = True
             self._operator_paused = True
@@ -200,6 +210,15 @@ class AgentCoordinator:
             logger.warning("scan paused: the LLM provider rejected a call (%s): %s", reason, detail)
         await self._maybe_snapshot()
         return epoch
+
+    async def wait_for_sign_in(self, agent_id: str, reason: SignInLoss, *, seen_epoch: int) -> bool:
+        """Pause for a lost sign-in in the middle of a tool; False if the agent has to stop."""
+        epoch = await self.pause_for_provider(
+            agent_id, reason, SIGN_IN_LOST[reason], seen_epoch=seen_epoch
+        )
+        await self.wait_for_budget_resume(agent_id, parked_epoch=epoch)
+        async with self._lock:
+            return not self._budget_stopped and self.statuses.get(agent_id) in ACTIVE_STATUSES
 
     async def lift_provider_pause(self) -> list[str]:
         """End the provider pause; agents wake unless the operator paused the scan too."""

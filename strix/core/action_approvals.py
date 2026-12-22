@@ -28,7 +28,12 @@ from litellm.exceptions import BadRequestError
 from openai.types.responses import ResponseOutputMessage
 
 from strix.config import load_settings
-from strix.config.models import DEFAULT_MODEL_RETRY, StrixProvider, configure_sdk_model_defaults
+from strix.config.models import (
+    DEFAULT_MODEL_RETRY,
+    StrixProvider,
+    configure_sdk_model_defaults,
+    sign_in_pause,
+)
 from strix.core.action_approval_files import command_files
 from strix.core.inputs import make_model_settings
 from strix.tools.test_objects.tools import matching_test_objects
@@ -417,13 +422,21 @@ class ActionApprovalGuard:
         finally:
             self._checks.pop(task, None)
 
-    async def _evaluate(self, state: dict[str, Any]) -> tuple[bool, str, str | None] | None:
+    async def _evaluate(
+        self, state: dict[str, Any], coordinator: Any = None, agent_id: str = ""
+    ) -> tuple[bool, str, str | None] | None:
+        epoch = getattr(coordinator, "resume_epoch", 0)
         max_retries = DEFAULT_MODEL_RETRY.max_retries or 0
         for attempt in range(1, max_retries + 2):
             try:
                 return await self.judge.evaluate(state)
             except Exception as exc:  # noqa: BLE001
                 error = exc.error if isinstance(exc, _JudgeModelError) else exc
+                if coordinator is not None and (lost := sign_in_pause(error)) is not None:
+                    # Blocking the action would make the agent drop a legitimate test.
+                    if await coordinator.wait_for_sign_in(agent_id, lost, seen_epoch=epoch):
+                        return await self._evaluate(state, coordinator, agent_id)
+                    return None
                 delay = None
                 if attempt <= max_retries and not _permanent_judge_error(error):
                     advice = (
@@ -487,7 +500,7 @@ class ActionApprovalGuard:
         verdict = (
             (True, "changes_target", "The request body is too long to check in full.")
             if cut
-            else await self._evaluate(state)
+            else await self._evaluate(state, coordinator, agent_id)
         )
         unassessed = verdict is None
         if verdict is None:

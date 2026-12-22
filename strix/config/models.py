@@ -11,6 +11,7 @@ import os
 import time
 import uuid
 from collections.abc import AsyncGenerator
+from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import urlparse
 
@@ -48,7 +49,12 @@ from strix.config.tool_call_ids import TurnCallIdRewriter, dedupe_input
 from strix.config.tool_call_limits import TurnToolCallLimiter
 from strix.core.secrets_vault import get_vault
 from strix.llm import request_log
-from strix.llm.provider_errors import ProviderFailure, classify_provider_failure
+from strix.llm.provider_errors import (
+    ProviderFailure,
+    SignInLoss,
+    classify_provider_failure,
+    classify_sign_in_loss,
+)
 
 
 if TYPE_CHECKING:
@@ -85,11 +91,20 @@ def provider_quota_pause(error: BaseException) -> ProviderFailure | None:
     return classify_provider_failure(error)
 
 
-def _unless_out_of_quota(policy: Any) -> Any:
-    """Skip retries for an exhausted provider account when the scan pauses on those."""
+# Set per agent loop. A headless scan keeps retrying, because nobody could tell it to go on.
+waits_for_sign_in: ContextVar[bool] = ContextVar("waits_for_sign_in", default=False)
+
+
+def sign_in_pause(error: BaseException) -> SignInLoss | None:
+    """The lost sign-in ``error`` should pause the scan for, or None."""
+    return classify_sign_in_loss(error) if waits_for_sign_in.get() else None
+
+
+def _unless_scan_pauses(policy: Any) -> Any:
+    """Skip retries for errors that pause the scan until a person acts."""
 
     def decide(context: RetryPolicyContext) -> Any:
-        if provider_quota_pause(context.error) is not None:
+        if provider_quota_pause(context.error) or sign_in_pause(context.error):
             return False
         return policy(context)
 
@@ -757,7 +772,7 @@ DEFAULT_MODEL_RETRY = ModelRetrySettings(
         multiplier=2.0,
         jitter=False,
     ),
-    policy=_unless_out_of_quota(
+    policy=_unless_scan_pauses(
         retry_policies.any(
             retry_policies.provider_suggested(),
             retry_policies.network_error(),

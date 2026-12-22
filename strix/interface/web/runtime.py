@@ -16,6 +16,7 @@ from strix.interface.terminal_text import sanitize_terminal_text
 from strix.interface.tui.runtime import ScanSession
 from strix.interface.web.server import WebServer
 from strix.interface.web.setup import ScanSetup
+from strix.interface.web.sign_in_again import SignInAgain
 from strix.interface.web.signin import open_in_browser
 
 
@@ -36,7 +37,8 @@ class WebRuntime(ScanSession):
         self.setup = (
             ScanSetup(self, opens_browser=open_browser) if self.controller.setup_mode else None
         )
-        self.web = WebServer(self.controller, listener, self.setup)
+        self.sign_in = SignInAgain(self, opens_browser=open_browser)
+        self.web = WebServer(self.controller, listener, self.sign_in, self.setup)
         self._open_browser = open_browser
         self._quit_requested = asyncio.Event()
         self._console = Console(file=sys.stdout)
@@ -110,6 +112,7 @@ class WebRuntime(ScanSession):
             if self.setup is not None:
                 self._stop_preparing.set()
                 await self.setup.close()
+            await self.sign_in.close()
             await self._cancel_tasks(sync_task)
         finally:
             try:

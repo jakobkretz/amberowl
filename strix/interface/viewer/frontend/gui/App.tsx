@@ -11,6 +11,7 @@ import { Report } from "./Report";
 import { SCAN } from "./reviews";
 import { Retest, RETEST } from "./Retest";
 import { Setup } from "./Setup";
+import { SignInAgain } from "./SignIn";
 import { quit, useStore, type Agent, type Connection, type Finding } from "./store";
 
 const CONNECTION: Record<Connection, string> = {
@@ -24,7 +25,7 @@ const CONNECTION: Record<Connection, string> = {
 
 type Pane = "agents" | "main" | "findings";
 
-function Tree({ agents, selected, onSelect }: { agents: Agent[]; selected?: string; onSelect: (id: string) => void }) {
+function Tree({ agents, selected, signedOut, onSelect }: { agents: Agent[]; selected?: string; signedOut: boolean; onSelect: (id: string) => void }) {
   const known = new Set(agents.map((agent) => agent.id));
   const children = new Map<string, Agent[]>();
   for (const agent of agents) {
@@ -40,7 +41,7 @@ function Tree({ agents, selected, onSelect }: { agents: Agent[]; selected?: stri
             <button type="button" className="agent" aria-current={agent.id === selected} onClick={() => onSelect(agent.id)}>
               <span className={`dot ${agent.approval_pending ? "asks" : agent.status}`} />
               <span className="agent-name">{agent.name || agent.id}</span>
-              <span className="agent-status">{agent.approval_pending ? "needs you" : agent.status.replaceAll("_", " ")}</span>
+              <span className="agent-status">{agent.approval_pending ? "needs you" : signedOut && agent.status === "budget_paused" ? "needs sign-in" : agent.status.replaceAll("_", " ")}</span>
             </button>
             {branch(agent.id)}
           </li>
@@ -64,8 +65,9 @@ export default function App() {
   const agent = (chosen && agents.get(chosen)) || root;
   const finding = findingId ? findings.get(findingId) : undefined;
   const waiting = state?.pending_approval_count ?? 0;
+  const lost = connection === "open" ? state?.sign_in : null;
   const over = ["ended", "refused", "retrying", "stopping"].includes(connection) || (!!state && !["running", "setup"].includes(state.scan_state));
-  const mood: Mood = waiting ? "alert" : over ? "asleep" : "watching";
+  const mood: Mood = waiting || lost ? "alert" : over ? "asleep" : "watching";
   const cost = state?.usage?.cost;
   const setup = state?.setup;
 
@@ -101,7 +103,7 @@ export default function App() {
         <div className="brand">
           <h1>amber<span>owl</span></h1>
           <p role="status">
-            {CONNECTION[connection] || (waiting ? `${waiting} waiting for you` : (setup ? "Set up your scan" : `Scan ${state?.scan_state ?? "starting"}`))}
+            {CONNECTION[connection] || (waiting ? `${waiting} waiting for you` : lost ? "Paused, sign in again" : (setup ? "Set up your scan" : `Scan ${state?.scan_state ?? "starting"}`))}
           </p>
         </div>
         <dl>
@@ -123,6 +125,7 @@ export default function App() {
       </header>
       <div className="notices">
         <Approvals onAgent={selectAgent} />
+        {lost && <SignInAgain lost={lost} />}
         {/* Below the approvals, so a new message never moves their buttons. */}
         {[problem, error, state?.error].filter(Boolean).map((text) => <p key={text} className="error" role="alert">{text}</p>)}
       </div>
@@ -135,7 +138,7 @@ export default function App() {
       <main>
         <section className="panel agents" aria-label="Agents">
           <header><h2>Agents</h2><span className="count">{all.length}</span></header>
-          <Tree agents={all} selected={findingId ? undefined : agent?.id} onSelect={selectAgent} />
+          <Tree agents={all} selected={findingId ? undefined : agent?.id} signedOut={!!lost} onSelect={selectAgent} />
         </section>
         {finding ? (
           <Guard key={finding.id} fallback={`${finding.title}\n\n${finding.description}`}>
