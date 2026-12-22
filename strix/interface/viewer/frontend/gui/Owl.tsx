@@ -4,7 +4,7 @@ export type Mood = "watching" | "alert" | "asleep";
 
 const REACH = 3.2;
 
-/** Two eyes that follow the pointer, blink, open wide for an approval and grow heavy at the end. */
+/** Two eyes that follow the pointer, blink, open wide for an approval and fall shut at the end. */
 export function Owl({ mood }: { mood: Mood }) {
   const svg = useRef<SVGSVGElement>(null);
   const [winking, setWinking] = useState(false);
