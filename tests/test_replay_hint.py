@@ -56,7 +56,11 @@ class _Requests:
         self.delay = 0.0
         self.finished = 0
 
-    async def query(self, _document: str, variables: dict[str, Any]) -> dict[str, Any]:
+    async def query(self, document: str, variables: dict[str, Any]) -> dict[str, Any]:
+        assert "$filter: HTTPQLInput" in document
+        assert "{by: CREATED_AT, ordering: DESC}" in document
+        assert "{ id host port isTls raw }" in document
+        assert variables["first"] >= 20
         code = variables["filter"]["code"]
         self.queries.append(code)
         await asyncio.sleep(self.delay)
@@ -144,6 +148,8 @@ async def test_closing_an_injection_row_names_a_request_with_parameters() -> Non
         {"surface": "GET /api/orders/{id}/invoice"},
         {"surface": "GET /api/order"},
         {"surface": "GET /{id}"},
+        {"surface": "GET /"},
+        {"surface": "GET /api/profile", "risk_area": "SQL injection"},
         {"surface": "search form (term/search)", "risk_area": "SQL injection"},
         {"tools": ("probe_anomalies",)},
     ],
@@ -155,6 +161,13 @@ async def test_no_hint_when_the_tool_does_not_fit(overrides: dict[str, Any]) -> 
 async def test_no_hint_without_a_second_identity_or_an_object() -> None:
     only_alice = [ORDERS[0], _row(13, "/api/profile", user="tok-alice")]
     assert "hint" not in await _close(_Requests(only_alice))
+    # A request without a login is neither the owner nor another user.
+    assert "hint" not in await _close(
+        _Requests([ORDERS[0], _row(15, "/api/profile")]), surface="GET /api/orders/{no}"
+    )
+    assert "hint" not in await _close(
+        _Requests([_row(16, "/api/orders/7"), ORDERS[1]]), surface="GET /api/orders/{key}"
+    )
     listing = [_row(14, "/api/orders", user="tok-alice"), ORDERS[1]]
     assert "hint" not in await _close(_Requests(listing), surface="GET /api/orders")
 
@@ -247,6 +260,44 @@ async def test_the_hint_comes_once_per_agent() -> None:
     assert "hint" in await _close(
         _Requests(ORDERS), surface="GET /api/orders/{order}", agent_id="agent-2"
     )
+
+
+async def test_each_tool_is_hinted_and_a_miss_does_not_use_it_up() -> None:
+    assert "hint" not in await _close(_Requests(ORDERS), surface="GET /api/unknown/1")
+    assert "diff_replay" in (await _close(_Requests(ORDERS)))["hint"]
+    injection = await _close(_Requests(ORDERS), surface="GET /search", risk_area="SQL injection")
+    assert "probe_anomalies" in injection["hint"]
+
+
+@pytest.mark.parametrize(
+    ("risk_area", "tool"),
+    [
+        ("BOLA", "diff_replay"),
+        ("BFLA", "diff_replay"),
+        ("broken access control", "diff_replay"),
+        ("privilege escalation", "diff_replay"),
+        ("cross-tenant read", "diff_replay"),
+        ("SQLi", "probe_anomalies"),
+        ("SSTI", "probe_anomalies"),
+        ("command injection", "probe_anomalies"),
+    ],
+)
+async def test_the_usual_names_of_a_risk_are_recognized(risk_area: str, tool: str) -> None:
+    rows = [_row(10, "/api/orders/7", query="view=full", user="tok-alice"), ORDERS[1]]
+
+    assert (await _close(_Requests(rows), risk_area=risk_area))["hint"].startswith(tool)
+
+
+async def test_only_answered_reads_are_looked_up_and_the_second_time_by_host() -> None:
+    requests = _Requests(ORDERS)
+
+    await _close(requests)
+
+    answered = 'req.method.eq:"GET" AND resp.code.gte:200 AND resp.code.lt:300 AND '
+    assert requests.queries == [
+        answered + 'req.path.cont:"/api/orders"',
+        answered + 'req.host.eq:"shop.test"',
+    ]
 
 
 async def test_the_surface_cannot_change_the_filter() -> None:

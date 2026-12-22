@@ -78,6 +78,18 @@ def test_a_cvss40_scan_reads_only_40_metric_names(has_source: bool) -> None:
     assert "``PR:N`` with ``AC:L`` and ``AT:N`` as if" in text
     assert "``AT`` / ``UI`` instead of assuming" in text
     assert "The impact rules below" not in text
+    assert ("Nice to have: for code findings" in text) is has_source
+
+
+def test_a_cvss40_scan_can_still_read_how_to_pass_a_31_rating() -> None:
+    tool = factory._report_tool_for_scan(
+        create_vulnerability_report, cvss_version="4.0", has_source=True
+    )
+
+    text = tool.params_json_schema["properties"]["cvss_breakdown"]["description"]
+    for metric in ("attack_vector", "attack_complexity", "privileges_required"):
+        assert metric in text
+    assert "``scope`` (U/C)" in text
 
 
 def test_a_cvss31_scan_keeps_the_31_metric_names() -> None:
@@ -143,7 +155,11 @@ def test_black_box_dependency_report_drops_the_code_trace_rules() -> None:
     assert "**It is filed as informational.**" in tool.description
     assert "**Proving it.**" in tool.description
     assert "rejects a report without it or without evidence" in tool.description
-    assert tool.params_json_schema["properties"].keys() == original["properties"].keys()
+    properties = tool.params_json_schema["properties"]
+    assert properties["reachability_evidence"]["description"].startswith("**Required.** What you")
+    for name in ("contextual_cvss_breakdown", "code_locations", "fix_verification"):
+        assert properties[name]["description"].endswith("omit it.")
+    assert properties.keys() == original["properties"].keys()
     assert tool.params_json_schema["required"] == original["required"]
     assert create_dependency_report.params_json_schema == original
 
