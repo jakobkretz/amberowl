@@ -1,8 +1,7 @@
 """Continue a stored scan from the start page.
 
-The folder can be code under test, so a record in it may be planted. Nothing from it is
-used before someone saw what it leads to: targets, folders, accounts and secret sources.
-What a person cannot judge there is refused.
+The folder can be code under test, so a record in it may be planted. Only a scan that
+amberowl started here goes on, and someone sees before what it uses again.
 """
 
 from __future__ import annotations
@@ -14,6 +13,7 @@ import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from strix.core.own_runs import is_own_run
 from strix.core.paths import (
     RUN_RECORD_FILENAME,
     runs_base_dir,
@@ -32,6 +32,7 @@ _CLONES = "strix_repos"
 # The next step of an agent that had stopped. One that was working goes on by itself.
 _GO_ON = "Continue where you stopped."
 # What a scan brings along itself. Values of the start page or the command line would win.
+# An enforced scope and a lower rate limit from the command line stay: they only restrict.
 _OF_THE_SCAN: dict[str, Any] = {
     "targets_info": [],
     "instruction": None,
@@ -41,7 +42,6 @@ _OF_THE_SCAN: dict[str, Any] = {
     "auth_profile_paths": [],
     "auth_profiles": [],
     "secret_specs": [],
-    "hard_scope": False,
     "scope_allow": [],
     "scope_passage": [],
     "rate_limit": None,
@@ -87,12 +87,21 @@ def _checked(name: str) -> tuple[Path, dict[str, Any]]:
     if state_dir.resolve() != Path.cwd().resolve() / run_dir.parent.name / name / state_dir.name:
         raise ValueError("The folder of this scan is a link to another place")
     record = _read(run_dir / RUN_RECORD_FILENAME)
+    if not is_own_run(run_dir, record):
+        raise ValueError(
+            "amberowl did not note that it started this scan here, or its settings were changed. "
+            f"If you trust it, continue it in the terminal with --resume {name}"
+        )
     if record.get("status") == "completed":
         raise ValueError("This scan is completed. Set up a new one instead")
     if not (state_dir / "agents.json").is_file():
         raise ValueError("This scan ended before its first agent started. Set up a new one")
     targets = [as_mapping(target) for target in as_list(record.get("targets_info"))]
-    if record.get("workspace_mount") or not targets or None in targets:
+    if (
+        record.get("workspace_mount")
+        or not targets
+        or not all(target and target.get("original") for target in targets)
+    ):
         raise ValueError("This scan has no targets. Continue it in the terminal with --resume")
     for target in filter(None, targets):
         clone = _details(target).get("cloned_repo_path")
@@ -125,6 +134,7 @@ def describe(name: str) -> dict[str, Any]:
         "hard_scope": bool(record.get("hard_scope")),
         "scope_allow": _texts(as_list(record.get("scope_allow"))),
         "scope_passage": _texts(as_list(record.get("scope_passage"))),
+        "rate_limit": record.get("rate_limit"),
         "scan_mode": str(record.get("scan_mode") or ""),
         "brief": vault.mask(str(record.get("user_instruction") or "")),
         "spent": float(cost) if isinstance(cost, int | float) else 0.0,
@@ -137,16 +147,18 @@ def continued_args(args: argparse.Namespace, name: str) -> argparse.Namespace:
     options = copy.deepcopy(_OF_THE_SCAN)
     continued = argparse.Namespace(**{**vars(args), **options, "resume": name})
     vault = get_vault()
-    before = set(vault.names())
+    before = vault.snapshot()
     try:
         load_resume_state(continued)
         agents = _read(runtime_state_dir(run_dir) / "agents.json")
     except ResumeError as error:
-        vault.forget(set(vault.names()) - before)
+        vault.restore(before)
         raise ValueError(str(error).removeprefix(f"--resume {name}: ")) from error
     except Exception:
-        vault.forget(set(vault.names()) - before)
+        vault.restore(before)
         raise
+    rates = (getattr(args, "rate_limit", None), continued.rate_limit)
+    continued.rate_limit = min((rate for rate in rates if rate is not None), default=None)
     parents = as_mapping(agents.get("parent_of")) or {}
     statuses = as_mapping(agents.get("statuses")) or {}
     root = next((agent for agent in statuses if not parents.get(agent)), "")

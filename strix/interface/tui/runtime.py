@@ -210,8 +210,8 @@ class ScanSession:
         return None
 
     async def start_from_setup(self) -> None:
-        candidate = self.continued or await self._chosen_args()
         persist_current()
+        candidate = self.continued or await self._chosen_args()
         candidate.stop_preparing = self._stop_preparing
         try:
             await asyncio.to_thread(prepare_run, candidate)

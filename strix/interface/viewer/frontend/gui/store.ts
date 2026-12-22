@@ -292,6 +292,7 @@ export interface StoredScan {
   scan_mode: string;
   brief: string;
   spent: number;
+  rate_limit: number | null;
 }
 
 export interface Agent {

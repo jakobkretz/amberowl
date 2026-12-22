@@ -95,6 +95,7 @@ function Stored({ stored, onLeave }: { stored: StoredScan; onLeave?: () => void 
     ["Test accounts from", stored.accounts],
     ["Secrets from", stored.secrets],
     ["Scope", stored.hard_scope ? ["Enforced", ...stored.scope_allow.map((host) => `Also test ${host}`), ...stored.scope_passage.map((host) => `Reach but never attack ${host}`)] : ["Not enforced"]],
+    ["Rate limit", stored.rate_limit ? [`${stored.rate_limit} requests per second`] : []],
     ["Depth", [stored.scan_mode]],
     ["Brief", [stored.brief]],
   ];
@@ -105,7 +106,7 @@ function Stored({ stored, onLeave }: { stored: StoredScan; onLeave?: () => void 
           <Fragment key={title}><dt>{title}</dt><dd>{values.map((value, index) => <div key={index}>{value}</div>)}</dd></Fragment>
         ))}
       </dl>
-      <p className="hint">Only continue a scan that you started yourself. The agents get these folders, files, accounts and secrets again.</p>
+      <p className="hint">The agents get this again and go on where they stopped.</p>
       {onLeave && <div className="actions"><button type="button" onClick={onLeave}>Set up a new scan instead</button></div>}
     </>
   );

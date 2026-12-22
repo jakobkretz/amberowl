@@ -446,18 +446,18 @@ class ScanSetup:
         """Go on with a stored scan, with its own options but the model tested here."""
         session, controller = self._session, self._controller
         vault = get_vault()
-        known = set(vault.names())
+        secrets = vault.snapshot()
         shown = {key: getattr(controller, key) for key in _SHOWN}
         given = dict(vars(session.args))
-        continued = await asyncio.to_thread(continued_args, session.args, name)
-        continued.max_budget_usd = budget
-        continued.max_turns = controller.max_turns
-        session.continued = continued
-        controller.targets = [str(target["original"]) for target in continued.targets_info]
-        controller.scan_mode = continued.scan_mode
-        controller.instruction = continued.user_instruction or ""
-        controller.max_budget_usd = budget
         try:
+            continued = await asyncio.to_thread(continued_args, session.args, name)
+            continued.max_budget_usd = budget
+            continued.max_turns = controller.max_turns
+            session.continued = continued
+            controller.targets = [str(target["original"]) for target in continued.targets_info]
+            controller.scan_mode = continued.scan_mode
+            controller.instruction = continued.user_instruction or ""
+            controller.max_budget_usd = budget
             await self._start(environment, [])
         except BaseException:
             session.continued = None
@@ -466,7 +466,7 @@ class ScanSetup:
             release_runs()
             for key, value in shown.items():
                 setattr(controller, key, value)
-            vault.forget(set(vault.names()) - known)
+            vault.restore(secrets)
             raise
 
     def _register(self, profiles: list[AuthProfile]) -> None:
