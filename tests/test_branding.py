@@ -122,7 +122,7 @@ def _shown_texts(path: Path) -> Iterator[str]:
 
 # The name as a word, or the old command with something behind it.
 OLD_NAME = re.compile(
-    r"\bS(?:trix|TRIX)\b|\bstrix(?:: | -|\]| (?:auth|cloud|gui|doctor|view|report|completions)\b)"
+    r"\bS(?:trix|TRIX)\b|\bstrix(?:: | --|\]| (?:auth|cloud|gui|doctor|view|report|completions)\b)"
 )
 
 

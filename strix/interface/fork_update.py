@@ -41,6 +41,7 @@ from rich.prompt import Prompt
 
 import strix
 from strix.fork_version import FORK_VERSION
+from strix.interface.branding import command as installed_command
 from strix.interface.update_check import (
     CHECK_INTERVAL_SECONDS,
     REQUEST_TIMEOUT_SECONDS,
@@ -400,7 +401,7 @@ def run_package_update(console: Console, latest: str) -> bool:
         console.print(
             f"[#eab308]The install finished, but amberowl reports "
             f"{installed or 'unknown'}, not {latest}.[/] "
-            f"Check with [#60a5fa]{command()} --version[/].",
+            f"Check with [#60a5fa]{installed_command()} --version[/].",
             soft_wrap=True,
         )
         return False
