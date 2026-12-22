@@ -363,7 +363,7 @@ def _print_model_connection_error(exc: BaseException) -> None:
 
 def _print_cli_error(message: str) -> None:
     Console(stderr=True, soft_wrap=True).print(
-        f"strix: error: {message}", markup=False, highlight=False
+        f"{command()}: error: {message}", markup=False, highlight=False
     )
 
 
@@ -554,7 +554,7 @@ def main() -> None:
         open_browser = gui.open_browser and _can_open_browser(gui_listener)
     if note := instruction_size_note(getattr(args, "instruction", None)):
         Console(stderr=True, soft_wrap=True).print(
-            f"strix: note: {note}", markup=False, highlight=False
+            f"{command()}: note: {note}", markup=False, highlight=False
         )
 
     if worker is None:

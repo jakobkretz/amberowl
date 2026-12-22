@@ -2,15 +2,21 @@
 
 from __future__ import annotations
 
+import ast
 import re
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 
 from strix.interface.branding import command
 from strix.interface.cli_args import parse_arguments
 from strix.telemetry import posthog, report_error, scarf
+
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -37,6 +43,12 @@ def test_hints_name_the_installed_command(
     assert command() == shown
 
 
+def test_a_packaged_binary_names_itself(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "argv", ["/opt/strix-1.0-linux"])
+    assert command() == "strix-1.0-linux"
+
+
 def test_the_help_does_not_say_strix(
     capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -50,11 +62,19 @@ def test_the_help_does_not_say_strix(
 
 def test_the_built_viewer_does_not_say_strix() -> None:
     static = ROOT / "strix" / "interface" / "viewer" / "static"
-    pages = [static / "index.html", *static.glob("assets/*.js")]
-    assert len(pages) > 1
+    gui = ROOT / "strix" / "interface" / "web" / "static"
+    pages = [
+        static / "index.html",
+        *static.glob("assets/*.js"),
+        *gui.glob("*.html"),
+        *gui.glob("*.js"),
+    ]
+    assert len(pages) > 3
     for page in pages:
         text = page.read_text(encoding="utf-8")
-        assert not re.findall(r"\bS(?:trix|TRIX)\b|strix\.ai", text), page.name
+        assert not re.findall(r"\bS(?:trix|TRIX)\b|strix\.ai|\bstrix (?:view|gui|auth)\b", text), (
+            page.name
+        )
 
 
 def test_nothing_connects_to_a_strix_server() -> None:
@@ -71,11 +91,61 @@ def test_nothing_connects_to_a_strix_server() -> None:
 
 
 def test_usage_statistics_are_never_sent(monkeypatch: pytest.MonkeyPatch) -> None:
-    def refuse(*_args: object, **_kwargs: object) -> None:
-        raise AssertionError("something was sent")
-
+    sent: list[object] = []
     monkeypatch.setenv("STRIX_TELEMETRY", "1")
-    monkeypatch.setattr("requests.sessions.Session.request", refuse)
+    # Recorded, not raised: the original senders swallow every exception.
+    monkeypatch.setattr("requests.sessions.Session.request", lambda *args, **_: sent.append(args))
     report_error("scan_failed", RuntimeError("x"))
     for backend in (posthog, scarf):
         assert backend._send("scan_started", {}) is False
+    assert sent == []
+
+
+def _shown_texts(path: Path) -> Iterator[str]:
+    """Every string in a module except its docstrings."""
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    docstrings = {
+        id(node.body[0].value)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Module | ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef)
+        and node.body
+        and isinstance(node.body[0], ast.Expr)
+    }
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.Constant)
+            and isinstance(node.value, str)
+            and id(node) not in docstrings
+        ):
+            yield node.value
+
+
+# The name as a word, or the old command with something behind it.
+OLD_NAME = re.compile(
+    r"\bS(?:trix|TRIX)\b|\bstrix(?:: | -|\]| (?:auth|cloud|gui|doctor|view|report|completions)\b)"
+)
+
+
+def test_no_text_in_the_code_says_strix() -> None:
+    # The upstream self-update is never called here.
+    unused = ROOT / "strix" / "interface" / "update_check.py"
+    found = [
+        f"{path.relative_to(ROOT)}: {text[:80]!r}"
+        for path in sorted((ROOT / "strix").rglob("*.py"))
+        if path != unused
+        for text in _shown_texts(path)
+        if OLD_NAME.search(text)
+    ]
+    assert found == []
+
+
+def test_the_terminal_program_does_not_say_strix() -> None:
+    sources = (ROOT / "strix" / "interface" / "tui").rglob("*.go")
+    found = [
+        f"{path.name}: {text}"
+        for path in sources
+        if not path.name.endswith("_test.go")
+        for text in re.findall(r'"[^"\n]*"', path.read_text(encoding="utf-8"))
+        if OLD_NAME.search(text)
+    ]
+    assert found == []

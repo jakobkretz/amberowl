@@ -399,7 +399,8 @@ def run_package_update(console: Console, latest: str) -> bool:
     if installed != latest:
         console.print(
             f"[#eab308]The install finished, but amberowl reports "
-            f"{installed or 'unknown'}, not {latest}.[/] Check with [#60a5fa]strix --version[/].",
+            f"{installed or 'unknown'}, not {latest}.[/] "
+            f"Check with [#60a5fa]{command()} --version[/].",
             soft_wrap=True,
         )
         return False

@@ -44,3 +44,10 @@ def test_completion_scripts_register_both_command_names(capsys: Any) -> None:
     for shell, line in registrations.items():
         run_completions([shell])
         assert line in capsys.readouterr().out
+
+
+def test_a_suffixed_install_completes_its_own_name(capsys: Any, monkeypatch: Any) -> None:
+    monkeypatch.setattr("sys.argv", ["/home/me/.local/bin/amberowl-dev"])
+    for shell in ("zsh", "bash", "fish"):
+        run_completions([shell])
+        assert "amberowl-dev" in capsys.readouterr().out

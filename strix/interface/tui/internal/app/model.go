@@ -296,7 +296,7 @@ func New(client *Client) Model {
 
 func (m Model) Init() tea.Cmd { return tea.Batch(readWire(m.client), splashTick(), sweepTick()) }
 
-// splashTick drives the splash "Starting Strix Agent" shimmer at Python's 0.1s cadence.
+// splashTick drives the splash "Starting amberowl" shimmer at Python's 0.1s cadence.
 func splashTick() tea.Cmd {
 	return tea.Tick(100*time.Millisecond, func(t time.Time) tea.Msg { return splashTickMsg(t) })
 }

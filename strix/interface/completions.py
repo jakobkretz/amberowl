@@ -48,14 +48,14 @@ def completion_candidates(words: list[str]) -> list[str]:
 
 
 def _zsh_script() -> str:
-    return r"""#compdef strix amberowl
+    return r"""#compdef strix amberowl COMMAND
 _strix() {
   local -a candidates
   candidates=("${(@f)$($words[1] completions --candidates "${words[@]:2}")}")
-  _describe 'strix' candidates
+  _describe 'amberowl' candidates
 }
-compdef _strix strix amberowl
-"""
+compdef _strix strix amberowl COMMAND
+""".replace("COMMAND", command())
 
 
 def _bash_script() -> str:
@@ -64,7 +64,7 @@ def _bash_script() -> str:
   local candidate
   while IFS= read -r candidate; do
     candidates+=("$candidate")
-  done < <(strix completions --candidates "${COMP_WORDS[@]:1:$COMP_CWORD}")
+  done < <("$1" completions --candidates "${COMP_WORDS[@]:1:$COMP_CWORD}")
   COMPREPLY=("${candidates[@]}")
   for candidate in "${COMPREPLY[@]}"; do
     if [[ $candidate == */ ]]; then
@@ -75,16 +75,16 @@ def _bash_script() -> str:
     fi
   done
 }
-complete -F _strix_completion strix amberowl
-"""
+complete -F _strix_completion strix amberowl COMMAND
+""".replace("COMMAND", command())
 
 
 def _fish_script() -> str:
     return r"""function __strix_candidates
   set -l words (commandline -opc)
-  set -e words[1]
-  command strix completions --candidates $words (commandline -ct)
+  command $words[1] completions --candidates $words[2..-1] (commandline -ct)
 end
 complete -c strix -f -a '(__strix_candidates)'
 complete -c amberowl -f -a '(__strix_candidates)'
-"""
+complete -c COMMAND -f -a '(__strix_candidates)'
+""".replace("COMMAND", command())
