@@ -91,12 +91,7 @@
     }
   },
   "navbar": {
-    "links": [],
-    "primary": {
-      "type": "button",
-      "label": "Try Strix Cloud",
-      "href": "https://app.strix.ai"
-    }
+    "links": []
   },
   "footer": {
     "socials": {
