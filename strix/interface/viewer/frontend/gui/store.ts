@@ -545,10 +545,11 @@ const notesAreSafe = async (action: string) => {
 };
 
 /** Show an earlier scan, or with an empty name what amberowl runs now. */
-export async function openRun(name: string) {
+export async function openRun(name: string, before = () => {}) {
   if (name === wantedRun) return;
   if (store.typed && store.state?.setup && !confirm("Open this scan? What you typed on the start page is lost.")) return;
   if (!(await notesAreSafe("Leave this scan"))) return;
+  before();
   dropUnsavedReviews(); // or the browser would ask a second time
   // Not a step in the history: going back would skip these questions.
   history.replaceState(null, "", addressOf(name));
@@ -560,10 +561,7 @@ export const toContinue = () => sessionStorage.getItem(CONTINUE_KEY) ?? "";
 export const forgetContinue = () => sessionStorage.removeItem(CONTINUE_KEY);
 
 /** Go to the start page, which then asks only for the model. */
-export async function continueRun(name: string) {
-  sessionStorage.setItem(CONTINUE_KEY, name);
-  await openRun("");
-}
+export const continueRun = (name: string) => openRun("", () => sessionStorage.setItem(CONTINUE_KEY, name));
 
 /** End this scan and come back to the start page. */
 export async function closeRun() {

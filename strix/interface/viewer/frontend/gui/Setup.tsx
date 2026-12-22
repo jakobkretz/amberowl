@@ -356,7 +356,7 @@ function Form({ setup, defaults, stored, onLeave }: { setup: SetupState; default
         <Step number={2} title="Targets and scope" done={wanted.length > 0}>
           <fieldset disabled={launching}>
             <label>Targets, one per line
-              <textarea rows={3} value={targets} onChange={(event) => setTargets(event.target.value)} placeholder={"https://staging.example.com\nhttps://github.com/acme/shop\n/path/to/code"} spellCheck={false} />
+              <textarea id="targets" rows={3} value={targets} onChange={(event) => setTargets(event.target.value)} placeholder={"https://staging.example.com\nhttps://github.com/acme/shop\n/path/to/code"} spellCheck={false} />
             </label>
             <p className="hint">Only test what you are allowed to test.</p>
             <label className="check">
@@ -435,6 +435,7 @@ export function Setup({ setup }: { setup: SetupState }) {
     forgetContinue();
     setWanted("");
     setStored(null);
+    setTimeout(() => document.getElementById("targets")?.focus());
   };
   useEffect(() => {
     if (connection !== "open" || !missing) return;
@@ -445,6 +446,7 @@ export function Setup({ setup }: { setup: SetupState }) {
   useEffect(() => {
     if (!asked) return;
     storedScan(asked).then(setStored, (reason: Error) => {
+      if (store.connection !== "open") return; // asked again after reconnecting
       setRefused(`${asked} cannot be continued: ${reason.message}`);
       leave();
     });

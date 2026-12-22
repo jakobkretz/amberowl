@@ -126,7 +126,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => {
-                setError(state.on_start_page ? "" : "Another scan is open. Close it with New scan, then continue this one.");
+                setError(state.on_start_page ? "" : "Another scan is open. Go to Current scan and close it with New scan, then continue this one.");
                 if (state.on_start_page) void continueRun(past);
               }}
             >
