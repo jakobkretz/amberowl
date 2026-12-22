@@ -24,7 +24,6 @@ from rich.text import Text
 
 from strix.config import load_settings
 from strix.core.auth_profiles import AuthProfile
-from strix.core.paths import run_dir_for
 from strix.core.runner import has_source_targets
 from strix.interface.branding import PANEL_TITLE
 from strix.interface.terminal_text import sanitize_terminal_text
@@ -546,12 +545,9 @@ def chosen_run_name(text: str) -> str:
 def generate_run_name(
     targets_info: list[dict[str, Any]] | None = None, chosen_name: str = ""
 ) -> str:
-    """``chosen_name`` as it is, unless a run has it already."""
-    if chosen_name and not run_dir_for(chosen_name).exists():
-        return chosen_name
-    base_label = _derive_target_label_for_run_name(targets_info)
-    slug = chosen_name or _slugify_for_run_name(base_label)
+    slug = chosen_name or _slugify_for_run_name(_derive_target_label_for_run_name(targets_info))
 
+    # Also after a chosen name: clones and API specs of all folders share one temporary place.
     random_suffix = secrets.token_hex(2)
 
     return f"{slug}_{random_suffix}"

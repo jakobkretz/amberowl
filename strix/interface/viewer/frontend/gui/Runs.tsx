@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { FolderOpen, X } from "lucide-react";
-import { listRuns, openRun, wantedRun, type RunSummary } from "./store";
+import { listRuns, openRun, useStore, wantedRun, type RunSummary } from "./store";
 
 /** A stored scan that says it is running was cut off, or another amberowl runs it. */
 export const runStatus = (status: string) => (status === "running" ? "not finished" : status.replaceAll("_", " "));
@@ -28,6 +28,15 @@ export function Runs() {
     listRuns().then(setFound, (reason: Error) => setError(reason.message));
   }, [open]);
 
+  // The list covers the approvals and the sign-in, so it must not stay in their way.
+  const { state } = useStore();
+  const waiting = `${state?.pending_approval_count} ${!!state?.sign_in} ${!!state?.current_needs_you}`;
+  useEffect(() => dialog.current?.close(), [waiting]);
+
+  const closeOutside = ({ clientX: x, clientY: y, currentTarget }: PointerEvent) => {
+    const box = currentTarget.getBoundingClientRect();
+    if (x < box.left || x > box.right || y < box.top || y > box.bottom) dialog.current?.close();
+  };
   const show = (run: RunSummary) => {
     dialog.current?.close();
     void openRun(run.current ? "" : run.name);
@@ -37,7 +46,7 @@ export function Runs() {
     <>
       <button type="button" onClick={() => setOpen(true)}><FolderOpen aria-hidden="true" /> Scans</button>
       {open && (
-        <dialog ref={dialog} className="panel runs" aria-label="Scans" onClose={() => setOpen(false)} onClick={(event) => event.target === dialog.current && dialog.current.close()}>
+        <dialog ref={dialog} className="panel runs" aria-label="Scans" onClose={() => setOpen(false)} onPointerDown={closeOutside}>
           <header>
             <h2>Scans</h2>
             <button type="button" className="chip" onClick={() => dialog.current?.close()}><X aria-hidden="true" /> Close</button>

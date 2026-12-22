@@ -6,15 +6,17 @@ import asyncio
 import json
 from typing import TYPE_CHECKING, Any
 
+import aiohttp
 import pytest
 
-from strix.core.paths import run_dir_for
 from strix.interface.scan_setup import prepare_run
 from strix.interface.utils import chosen_run_name, generate_run_name
 from strix.interface.web import review as review_module
 from strix.interface.web.review import Review
+from strix.interface.web.run_list import list_runs
+from strix.interface.web.server import MAX_TABS
 from strix.report.state import ReportState
-from tests.test_web_gui import _args, _close_code, _command, _Gui, _until, gui
+from tests.test_web_gui import _args, _close_code, _command, _eventually, _Gui, _until, gui
 
 
 if TYPE_CHECKING:
@@ -267,16 +269,79 @@ def test_a_name_without_letters_is_refused(typed: str) -> None:
         chosen_run_name(typed)
 
 
-@pytest.mark.parametrize("folder", ["amberowl_runs", "strix_runs"])
-def test_a_chosen_name_never_reuses_a_stored_scan(
-    folder: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_a_chosen_name_still_ends_in_something_of_its_own() -> None:
+    # Clones and API specs of all folders are in one temporary place, under this name.
+    names = {generate_run_name([], "shop") for _ in range(20)}
+    assert len(names) > 1
+    assert all(name.startswith("shop_") for name in names)
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [
+        b"\xff\xfe",
+        b"[" * 200_000,
+        b'{"targets_info": 5, "status": {}}',
+        b'{"targets_info": [{"original": 5}]}',
+    ],
+)
+def test_one_damaged_scan_does_not_take_the_list_away(
+    damage: bytes, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.chdir(tmp_path)
-    assert generate_run_name([], "shop") == "shop"
-    _store(tmp_path, runs=folder)
-    second = generate_run_name([], "shop")
-    assert second.startswith("shop_")
-    assert not run_dir_for(second).exists()
+    _store(tmp_path)
+    broken = _store(tmp_path, "broken")
+    (broken / "run.json").write_bytes(damage)
+    (broken / "vulnerabilities.json").write_bytes(damage)
+    assert {run["name"] for run in list_runs("")["runs"]} == {"shop", "broken"}
+
+
+def test_the_list_reads_only_regular_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    findings = _store(tmp_path) / "vulnerabilities.json"
+    findings.unlink()
+    findings.symlink_to("/dev/zero")
+    assert [run["findings"] for run in list_runs("")["runs"]] == [0]
+
+
+async def test_missing_parts_of_a_damaged_scan_are_named(gui: _Gui, tmp_path: Path) -> None:
+    (_store(tmp_path) / ".state" / "anomalies.json").write_text("{broken", encoding="utf-8")
+    shown = await _shown(await _open(gui, "shop"))
+    assert "anomalies.json" in shown["state"]["error"]
+    assert len(shown["leads"]) == 1
+
+
+async def test_the_tab_limit_holds_while_a_scan_is_read(gui: _Gui, tmp_path: Path) -> None:
+    _store(tmp_path)
+    tabs = [await _open(gui, "shop") for _ in range(MAX_TABS + 2)]
+    await _eventually(lambda: gui.runtime.web.tab_count == MAX_TABS)
+    assert sorted(await asyncio.gather(*map(_is_refused, tabs))) == [False] * MAX_TABS + [True] * 2
+
+
+async def _is_refused(tab: Any) -> bool:
+    async with asyncio.timeout(5):
+        while True:
+            message = await tab.receive()
+            if message.type is aiohttp.WSMsgType.CLOSE:
+                assert message.data == 4429
+                return True
+            if json.loads(message.data)["type"] == "state":
+                return False
+
+
+def test_notes_stay_visible_when_their_file_becomes_unreadable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    _store(tmp_path)
+    state = ReportState("shop")
+    state.hydrate_from_run_dir()
+    review = Review(lambda: state, lambda: None)
+    review.save({"id": "scan", "status": "", "note": "kept", "revision": 0})
+    next((tmp_path / "reviews").iterdir()).write_text("{broken", encoding="utf-8")
+    with pytest.raises(RuntimeError, match="could not be read"):
+        review.save({"id": "scan", "status": "", "note": "new", "revision": 1})
+    assert [item["note"] for item in review.items()] == ["kept"]
 
 
 def test_the_scan_uses_the_chosen_name(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -293,4 +358,4 @@ def test_the_scan_uses_the_chosen_name(tmp_path: Path, monkeypatch: pytest.Monke
         }
     ]
     prepare_run(args)
-    assert args.run_name == "kunde-a"
+    assert args.run_name.startswith("kunde-a_")

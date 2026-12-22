@@ -19,6 +19,7 @@ from strix.interface.tui.backend.controller import TuiController
 from strix.interface.tui.backend.live_view import TuiLiveView
 from strix.interface.web.client import EXPORT_COMMAND, TabController
 from strix.interface.web.export import ReportExport
+from strix.interface.web.findings import with_details
 from strix.interface.web.leads import build_leads, without_secrets
 from strix.interface.web.retest import PLACE_FIELDS, RESULT_FIELDS
 from strix.interface.web.review import Review
@@ -60,8 +61,64 @@ class PastRun:
         self.controller.set_change_callback(changed)
         self.review = Review(lambda: state, changed)
         self.export = ReportExport(lambda: state, self.review)
-        self.leads = _stored_leads(runtime_state_dir(run_dir))
-        self.retest = _stored_retest(run_dir)
+        self._unreadable: list[str] = []
+        self.leads = self._stored_leads(runtime_state_dir(run_dir))
+        self.retest = self._stored_retest(run_dir)
+        # Once, because every update of the running scan asks for them again.
+        self.findings = [
+            with_details(item) for item in self.controller.collection("vulnerabilities")
+        ]
+        self.problem = ""
+        if self._unreadable:
+            names = ", ".join(self._unreadable)
+            self.problem = (
+                f"These files of the scan cannot be read, so something is missing: {names}"
+            )
+
+    def _read(self, path: Path) -> Any:
+        """Damaged files are left alone: only the scan itself may set them aside."""
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return None
+        except (OSError, ValueError, RecursionError):
+            logger.exception("could not read %s", path)
+            self._unreadable.append(path.name)
+            return None
+
+    def _stored_leads(self, state_dir: Path) -> list[dict[str, Any]]:
+        coverage = as_mapping(self._read(state_dir / "coverage.json")) or {}
+        leads = build_leads(
+            [
+                entry
+                for entry in _entries(self._read(state_dir / "authz_matrix.json"))
+                if _known(entry)
+            ],
+            [
+                entry
+                for entry in _entries(self._read(state_dir / "anomalies.json"))
+                if _known(entry)
+            ],
+            [
+                {**row, "entry_id": entry_id}
+                for entry_id, raw in coverage.items()
+                if (row := as_mapping(raw)) is not None
+            ],
+        )
+        return sorted(leads, key=lambda lead: str(lead.get("tested_at")))
+
+    def _stored_retest(self, run_dir: Path) -> list[dict[str, Any]]:
+        """Without the place of each finding, which only the scan itself knew."""
+        document = as_mapping(self._read(run_dir / RETEST_FILENAME)) or {}
+        return [
+            {
+                "id": str(row.get("id")),
+                **without_secrets(
+                    {name: str(row.get(name) or "") for name in (*RESULT_FIELDS, *PLACE_FIELDS)}
+                ),
+            }
+            for row in _entries(document.get("findings"))
+        ]
 
 
 def _stored_args(record: dict[str, Any]) -> argparse.Namespace:
@@ -77,51 +134,12 @@ def _stored_args(record: dict[str, Any]) -> argparse.Namespace:
     )
 
 
-def _read(path: Path) -> Any:
-    """Damaged files are left alone: only the scan itself may set them aside."""
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        return None
-    except (OSError, ValueError):
-        logger.exception("could not read %s", path)
-        return None
-
-
 def _entries(data: Any) -> list[dict[str, Any]]:
     return [entry for entry in map(as_mapping, as_list(data)) if entry is not None]
 
 
-def _stored_leads(state_dir: Path) -> list[dict[str, Any]]:
-    coverage = as_mapping(_read(state_dir / "coverage.json")) or {}
-    leads = build_leads(
-        [entry for entry in _entries(_read(state_dir / "authz_matrix.json")) if _known(entry)],
-        [entry for entry in _entries(_read(state_dir / "anomalies.json")) if _known(entry)],
-        [
-            {**row, "entry_id": entry_id}
-            for entry_id, raw in coverage.items()
-            if (row := as_mapping(raw)) is not None
-        ],
-    )
-    return sorted(leads, key=lambda lead: str(lead.get("tested_at")))
-
-
 def _known(entry: dict[str, Any]) -> bool:
     return isinstance(entry.get("request_id"), str)
-
-
-def _stored_retest(run_dir: Path) -> list[dict[str, Any]]:
-    """Without the place of each finding, which only the scan itself knew."""
-    document = as_mapping(_read(run_dir / RETEST_FILENAME)) or {}
-    return [
-        {
-            "id": str(row.get("id")),
-            **without_secrets(
-                {name: str(row.get(name) or "") for name in (*RESULT_FIELDS, *PLACE_FIELDS)}
-            ),
-        }
-        for row in _entries(document.get("findings"))
-    ]
 
 
 def _refuse() -> None:
@@ -161,9 +179,12 @@ class PastTab(TabController):
             # Both belong to the scan that runs now.
             "sign_in": None,
             "model": "",
+            "error": self._run.problem,
         }
 
     def collection(self, name: str) -> list[dict[str, Any]]:
+        if name == "vulnerabilities":
+            return self._run.findings
         if name == "leads":
             return self._run.leads
         if name == "retest":

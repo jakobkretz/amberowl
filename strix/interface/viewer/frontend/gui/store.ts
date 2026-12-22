@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { parseVulnerabilitiesJson } from "@/lib/local-run-parser";
 import type { Vulnerability } from "@/types/issues";
-import { reviewsArrived, saveAllReviews, unsavedReviews } from "./reviews";
+import { dropUnsavedReviews, reviewsArrived, saveAllReviews, unsavedReviews } from "./reviews";
 
 const PROTOCOL_VERSION = 3;
 const TOKEN_KEY = "amberowl-token";
@@ -313,7 +313,7 @@ export const store = {
   typed: false,
 };
 
-/** The earlier scan that the address asks for. A changed address loads the page again. */
+/** The earlier scan that the address asks for. */
 export const wantedRun = new URLSearchParams(location.hash.slice(1)).get("run") ?? "";
 
 let socket: WebSocket | null = null;
@@ -328,6 +328,8 @@ const events = new Map<string, ScanEvent>();
 const byAgent = new Map<string, Map<string, ScanEvent>>();
 const sorted = new Map<string, ScanEvent[]>();
 const NO_EVENTS: ScanEvent[] = [];
+
+const addressOf = (run: string) => (run ? `/#run=${encodeURIComponent(run)}` : "/");
 
 /** Repaint at most once per frame, however fast updates come in. */
 export function changed() {
@@ -519,7 +521,10 @@ export async function openRun(name: string) {
   if (name === wantedRun) return;
   if (store.typed && store.state?.setup && !confirm("Open this scan? What you typed on the start page is lost.")) return;
   if (!(await notesAreSafe("Leave this scan"))) return;
-  location.hash = name && `run=${encodeURIComponent(name)}`;
+  dropUnsavedReviews(); // or the browser would ask a second time
+  // Not a step in the history: going back would skip these questions.
+  history.replaceState(null, "", addressOf(name));
+  location.reload();
 }
 
 /** End this scan and come back to the start page. */
@@ -564,7 +569,7 @@ function takeToken(): string | null {
   const token = new URLSearchParams(location.hash.slice(1)).get("token");
   if (token) {
     sessionStorage.setItem(TOKEN_KEY, token);
-    history.replaceState(null, "", wantedRun ? `/#run=${encodeURIComponent(wantedRun)}` : "/");
+    history.replaceState(null, "", addressOf(wantedRun));
   }
   return sessionStorage.getItem(TOKEN_KEY);
 }

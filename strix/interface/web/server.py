@@ -289,6 +289,9 @@ class WebServer:
             self._past_runs.close(run)
 
     async def _serve_client(self, websocket: web.WebSocketResponse, tab: TabController) -> None:
+        if len(self._clients) >= MAX_TABS:  # others may have connected while a scan was read
+            await websocket.close(code=CLOSE_TOO_MANY_TABS)
+            return
         client = WebClient(tab, websocket)
         self._clients.add(client)
         try:

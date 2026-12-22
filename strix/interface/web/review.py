@@ -120,6 +120,7 @@ class Review:
             pass
         except (OSError, ValueError, TypeError, KeyError) as exc:
             logger.exception("could not read %s", path)
+            items = self._items or {}
             self.problem = f"Your notes could not be read, so they cannot be changed: {path}: {exc}"
         if items != self._items:
             self._items = items
