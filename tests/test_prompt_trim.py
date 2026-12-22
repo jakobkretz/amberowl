@@ -105,7 +105,8 @@ def test_every_replaced_text_is_still_in_the_tool() -> None:
         assert len(getattr(factory, name).findall(report)) == 1, name
     for old, _ in factory._CVSS40_NAMES[:3]:
         assert report.count(old) == 1, old
-    assert len(factory._REACHABILITY_VERDICTS.findall(create_dependency_report.description)) == 1
+    for name in ("_REACHABILITY_VERDICTS", "_CONTEXTUAL_RATING"):
+        assert len(getattr(factory, name).findall(create_dependency_report.description)) == 1, name
 
 
 @pytest.mark.parametrize("cvss_version", ["4.0", "3.1"])
@@ -137,6 +138,7 @@ def test_black_box_dependency_report_drops_the_code_trace_rules() -> None:
     tool = factory._dependency_tool_without_source(create_dependency_report)
 
     assert "``not_applicable``" not in tool.description
+    assert "contextual_cvss_breakdown" not in tool.description
     assert "use reachability ``undetermined``" in tool.description
     assert "**It is filed as informational.**" in tool.description
     assert "**Proving it.**" in tool.description
@@ -144,6 +146,14 @@ def test_black_box_dependency_report_drops_the_code_trace_rules() -> None:
     assert tool.params_json_schema["properties"].keys() == original["properties"].keys()
     assert tool.params_json_schema["required"] == original["required"]
     assert create_dependency_report.params_json_schema == original
+
+
+def test_every_reworded_field_exists_in_a_report_tool() -> None:
+    report = create_vulnerability_report.params_json_schema["properties"]
+    dependency = create_dependency_report.params_json_schema["properties"]
+
+    assert "cvss_breakdown" in report
+    assert set(factory._SOURCE_ONLY_FIELDS) <= report.keys() | dependency.keys()
 
 
 @pytest.mark.parametrize("is_whitebox", [False, True])

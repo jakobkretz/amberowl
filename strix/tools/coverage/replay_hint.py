@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import json
 import logging
 import re
 from typing import TYPE_CHECKING, Any, NamedTuple, cast
@@ -33,7 +34,16 @@ _AUTHORIZATION = re.compile(
     r"\b(?:idor|bola|bfla|authori[sz]ation|access control|privilege|tenant)", re.I
 )
 _INJECTION = re.compile(r"(?<!prompt )\binjection|\bsqli\b|\bssti\b", re.I)
-_SURFACE = re.compile(r"(?:https?://([A-Za-z0-9.-]+)(?::\d+)?)?(/[A-Za-z0-9/_.~-]*)")
+_WRITES = re.compile(r"\b(?:POST|PUT|PATCH|DELETE)\b")
+# A path after a host, or one that starts a word: "email/password" names none.
+_SURFACE = re.compile(
+    r"(?:https?://([A-Za-z0-9.-]+)(?::\d+)?|(?<![\w.~/-]))(/[A-Za-z0-9/_.~{}<>:*-]*)"
+)
+# A path segment that stands for any value: {id}, :id, <id>, *, or an id such as 42.
+_VARIABLE_SEGMENT = re.compile(r"[{}<>*]|^:|^(?!v\d+$).*\d")
+_SESSION_COOKIE = re.compile(r"sess|sid\b|auth|token|jwt|login|user", re.I)
+_CSRF = re.compile(r"csrf|xsrf", re.I)
+_PER_LOGIN_CLAIMS = frozenset({"iat", "exp", "nbf", "jti", "auth_time", "sid", "nonce"})
 _ROWS = 50
 # Not the SDK's listing: that one only works with every response body included.
 _REQUESTS_QUERY = """
@@ -49,13 +59,79 @@ _hinted: set[tuple[str, str]] = set()
 _running: set[asyncio.Task[str | None]] = set()
 
 
+class _Surface(NamedTuple):
+    host: str | None
+    prefix: str  # the fixed start of the path, for Caido's own filter
+    path: re.Pattern[str]
+
+
+def _parse_surface(surface: str) -> _Surface | None:
+    """The host and path a row names; None when it names no path, or only writes."""
+    match = _SURFACE.search(surface)
+    if match is None or (_WRITES.search(surface) and not re.search(r"\bGET\b", surface)):
+        return None
+    segments = [segment for segment in match[2].split("/") if segment]
+    fixed: list[str] = []
+    for segment in segments:
+        if _VARIABLE_SEGMENT.search(segment):
+            break
+        fixed.append(segment)
+    if not fixed:
+        return None
+    pattern = "".join(
+        "/[^/]+" if _VARIABLE_SEGMENT.search(segment) else "/" + re.escape(segment)
+        for segment in segments
+    )
+    return _Surface(match[1], "/" + "/".join(fixed), re.compile(pattern + r"/?$"))
+
+
 class _Row(NamedTuple):
     host: str
+    port: int
     request: CapturedRequest
 
     @property
-    def identity(self) -> frozenset[tuple[str, str]]:
-        return frozenset(credential_headers(self.request.headers).items())
+    def origin(self) -> tuple[str, int]:
+        return self.host, self.port
+
+    @property
+    def path(self) -> str:
+        return urlsplit(self.request.url).path
+
+    @property
+    def identity(self) -> frozenset[str]:
+        """What tells one user's requests from another's.
+
+        CSRF tokens and tracking cookies change within one session, and a JWT
+        changes with every login, so those parts are left out.
+        """
+        values: set[str] = set()
+        for name, value in credential_headers(self.request.headers).items():
+            if _CSRF.search(name):
+                continue
+            if name.lower() != "cookie":
+                values.add(_principal(value))
+                continue
+            for cookie in value.split(";"):
+                key, _, content = cookie.strip().partition("=")
+                if content and _SESSION_COOKIE.search(key) and not _CSRF.search(key):
+                    values.add(_principal(content))
+        return frozenset(values)
+
+
+def _principal(credential: str) -> str:
+    """A JWT without its per-login claims, or the credential itself."""
+    parts = credential.rsplit(maxsplit=1)[-1].split(".") if credential.strip() else []
+    if len(parts) != 3:
+        return credential
+    try:
+        claims = json.loads(base64.urlsafe_b64decode(parts[1] + "=" * (-len(parts[1]) % 4)))
+    except ValueError:
+        return credential
+    if not isinstance(claims, dict):
+        return credential
+    kept = {k: v for k, v in cast("dict[str, Any]", claims).items() if k not in _PER_LOGIN_CLAIMS}
+    return json.dumps(kept, sort_keys=True) if kept else credential
 
 
 async def replay_hint(
@@ -70,41 +146,47 @@ async def replay_hint(
         tool = "probe_anomalies"
     else:
         return None
-    match = _SURFACE.search(surface)
+    target = _parse_surface(surface)
     raw_context: object = ctx.context
     inner = cast("dict[str, Any]", raw_context) if isinstance(raw_context, dict) else {}
     agent_id = str(inner.get("agent_id") or "")
     agent = getattr(ctx, "agent", None)
     offered = {str(item.name) for item in agent.tools} if agent is not None else set[str]()
-    if match is None or len(match[2]) < 2 or tool not in offered or (agent_id, tool) in _hinted:
+    # One lookup at a time: when Caido hangs, further ones would only queue behind it.
+    if target is None or tool not in offered or (agent_id, tool) in _hinted or _running:
         return None
 
     # The lookup is left to finish when it is too slow: a Caido call cut off halfway
     # can break the client that all agents share.
-    task = asyncio.create_task(_find(ctx, tool, host=match[1], path=match[2]))
+    task = asyncio.create_task(_find(ctx, tool, target))
     _running.add(task)
     task.add_done_callback(_running.discard)
     done, _ = await asyncio.wait({task}, timeout=_WAIT_SECONDS)
-    hint = task.result() if done else None
+    if not done:
+        logger.warning("No replay hint: Caido took longer than %.0fs", _WAIT_SECONDS)
+        return None
+    hint = task.result()
     if hint is not None:
         _hinted.add((agent_id, tool))
     return hint
 
 
-async def _find(
-    ctx: RunContextWrapper[Any], tool: str, *, host: str | None, path: str
-) -> str | None:
+async def _find(ctx: RunContextWrapper[Any], tool: str, target: _Surface) -> str | None:
     try:
         client = await proxy_tools.ctx_client(ctx)
         if client is None:
             return None
-        on_host = f' AND req.host.eq:"{host}"' if host else ""
-        rows = await _successful_gets(client, f'req.path.cont:"{path}"{on_host}')
+        on_host = f' AND req.host.eq:"{target.host}"' if target.host else ""
+        found = await _successful_gets(client, f'req.path.cont:"{target.prefix}"{on_host}')
+        rows = [row for row in found if target.path.search(row.path)]
+        # Without a host in the row, requests to several servers leave open which is meant.
+        if len({row.origin for row in rows}) != 1:
+            return None
         if tool == "probe_anomalies":
             return _probe_hint(rows)
         return await _authorization_hint(client, rows)
     except Exception:  # noqa: BLE001
-        logger.info("No replay hint: the captured requests could not be read", exc_info=True)
+        logger.warning("No replay hint: the captured requests could not be read", exc_info=True)
         return None
 
 
@@ -121,12 +203,12 @@ async def _successful_gets(client: Client, condition: str) -> list[_Row]:
         node: dict[str, Any] = edge["node"]
         raw = base64.b64decode(node["raw"]).decode("utf-8", errors="replace")
         parts = caido_api.parse_raw_request(raw)
-        scheme = "https" if node["isTls"] else "http"
-        url = f"{scheme}://{node['host']}:{node['port']}{parts['url_path']}"
+        host, port = str(node["host"]), int(node["port"])
+        url = f"{'https' if node['isTls'] else 'http'}://{host}:{port}{parts['url_path']}"
         captured = CapturedRequest(
             str(node["id"]), parts["method"], url, parts["headers"], parts["body"]
         )
-        rows.append(_Row(str(node["host"]), captured))
+        rows.append(_Row(host, port, captured))
     return rows
 
 
@@ -136,23 +218,28 @@ def _tested_paths(results: list[dict[str, Any]]) -> set[str]:
 
 async def _authorization_hint(client: Client, rows: list[_Row]) -> str | None:
     tested = _tested_paths(get_authz_matrix())
-    if any(urlsplit(row.request.url).path in tested for row in rows):
+    if any(row.path in tested for row in rows):
         return None
     owner = next((row for row in rows if row.identity and names_an_object(row.request)), None)
     if owner is None:
         return None
-    # The other user need not have opened this object: any of their requests will do.
+    # The other user need not have opened this object: any of their requests to the same
+    # server will do. Never one to another server, whose credentials must not end up here.
     everywhere = await _successful_gets(client, f'req.host.eq:"{owner.host}"')
     other = next(
-        (row for row in [*rows, *everywhere] if row.identity and row.identity != owner.identity),
+        (
+            row
+            for row in everywhere
+            if row.origin == owner.origin and row.identity and row.identity != owner.identity
+        ),
         None,
     )
     if other is None:
         return None
     return (
         f"diff_replay has not run on this surface. Request {owner.request.id} reads an object "
-        f"here and request {other.request.id} carries different credentials. If they belong to "
-        f"different users, diff_replay(request_ids=['{owner.request.id}'], "
+        f"here and request {other.request.id} carries different credentials. Unless both are "
+        f"sessions of one account, diff_replay(request_ids=['{owner.request.id}'], "
         f"identities=['{other.request.id}', 'anonymous']) compares what each one receives. "
         "If it finds a leak, move this row with update_coverage."
     )
@@ -160,13 +247,13 @@ async def _authorization_hint(client: Client, rows: list[_Row]) -> str | None:
 
 def _probe_hint(rows: list[_Row]) -> str | None:
     tested = _tested_paths(get_anomalies())
-    if any(urlsplit(row.request.url).path in tested for row in rows):
+    if any(row.path in tested for row in rows):
         return None
     row = next((row for row in rows if urlsplit(row.request.url).query), None)
     if row is None:
         return None
     return (
-        f"probe_anomalies has not run on this surface. probe_anomalies("
-        f"request_id='{row.request.id}') tries fixed mutations on its parameters. If it "
-        "confirms an anomaly, move this row with update_coverage."
+        "probe_anomalies has not run on this surface. "
+        f"probe_anomalies(request_id='{row.request.id}') tries fixed mutations on its "
+        "parameters. If it confirms an anomaly, move this row with update_coverage."
     )

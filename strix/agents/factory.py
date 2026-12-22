@@ -778,6 +778,9 @@ _GIT_BLAME_NOTE = re.compile(r"\n\nNice to have: for code findings.*?command fai
 _REACHABILITY_VERDICTS = re.compile(
     r"The verdict answers one question for this advisory.*?does not run on\.", re.DOTALL
 )
+_CONTEXTUAL_RATING = re.compile(
+    r"``contextual_cvss_breakdown`` is optional.*?informational severity\. ", re.DOTALL
+)
 _WHITEBOX_REQUIREMENT = re.compile(r"\n\n\*\*White-box requirement\*\*.*?(?=\n\n)", re.DOTALL)
 _SOURCE_ONLY_FIELDS = {
     "code_locations": "Source-code locations; this scan has no source code, so omit it.",
@@ -827,6 +830,7 @@ def _dependency_tool_without_source(tool: FunctionTool) -> FunctionTool:
     description = _REACHABILITY_VERDICTS.sub(
         "The tool rejects a report without it or without evidence.", tool.description, count=1
     )
+    description = _CONTEXTUAL_RATING.sub("", description, count=1)
     schema = _with_field_texts(tool.params_json_schema, _SOURCE_ONLY_FIELDS)
     return dataclasses.replace(tool, description=description, params_json_schema=schema)
 

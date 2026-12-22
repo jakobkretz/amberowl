@@ -25,11 +25,25 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
-def _row(request_id: int, path: str, query: str = "", user: str = "") -> dict[str, Any]:
+def _jwt(**claims: Any) -> str:
+    payload = base64.urlsafe_b64encode(json.dumps(claims).encode()).decode().rstrip("=")
+    return f"e30.{payload}.sig"
+
+
+def _row(
+    request_id: int,
+    path: str,
+    query: str = "",
+    user: str = "",
+    cookie: str = "",
+    host: str = "shop.test",
+    port: int = 443,
+) -> dict[str, Any]:
     target = f"{path}?{query}" if query else path
     auth = f"Authorization: Bearer {user}\r\n" if user else ""
-    raw = f"GET {target} HTTP/1.1\r\nHost: shop.test\r\n{auth}\r\n".encode()
-    node = {"id": str(request_id), "host": "shop.test", "port": 443, "isTls": True}
+    auth += f"Cookie: {cookie}\r\n" if cookie else ""
+    raw = f"GET {target} HTTP/1.1\r\nHost: {host}\r\n{auth}\r\n".encode()
+    node = {"id": str(request_id), "host": host, "port": port, "isTls": True}
     return {"path": path, "node": {**node, "raw": base64.b64encode(raw).decode()}}
 
 
@@ -49,7 +63,12 @@ class _Requests:
         self.finished += 1
         _, found, rest = code.partition('req.path.cont:"')
         path = rest.split('"')[0] if found else ""
-        return {"requests": {"edges": [row for row in self.rows if path in row["path"]]}}
+        _, found, rest = code.partition('req.host.eq:"')
+        host = rest.split('"')[0] if found else ""
+        rows = [row for row in self.rows if path in row["path"]]
+        if host:
+            rows = [row for row in rows if row["node"]["host"] == host]
+        return {"requests": {"edges": rows}}
 
 
 @pytest.fixture(autouse=True)
@@ -121,6 +140,11 @@ async def test_closing_an_injection_row_names_a_request_with_parameters() -> Non
         {"risk_area": "prompt injection", "surface": "GET /search"},
         {"surface": "admin dashboard"},
         {"surface": "GET /api/unknown/{id}"},
+        {"surface": "POST /api/orders/{id}"},
+        {"surface": "GET /api/orders/{id}/invoice"},
+        {"surface": "GET /api/order"},
+        {"surface": "GET /{id}"},
+        {"surface": "search form (term/search)", "risk_area": "SQL injection"},
         {"tools": ("probe_anomalies",)},
     ],
 )
@@ -133,6 +157,75 @@ async def test_no_hint_without_a_second_identity_or_an_object() -> None:
     assert "hint" not in await _close(_Requests(only_alice))
     listing = [_row(14, "/api/orders", user="tok-alice"), ORDERS[1]]
     assert "hint" not in await _close(_Requests(listing), surface="GET /api/orders")
+
+
+@pytest.mark.parametrize(
+    "surface",
+    [
+        "GET /api/orders/:id",
+        "/api/orders/<id>",
+        "GET /api/orders/42",
+        "GET /orders/{id}",
+        "Order details (/api/orders/*)",
+        "GET https://shop.test/api/orders/{id}",
+    ],
+)
+async def test_every_way_to_write_the_path_finds_its_requests(surface: str) -> None:
+    assert "request_ids=['10']" in (await _close(_Requests(ORDERS), surface=surface))["hint"]
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "different"),
+    [
+        ({"user": _jwt(sub="1", iat=1)}, {"user": _jwt(sub="1", iat=2)}, False),
+        ({"user": _jwt(sub="1", iat=1)}, {"user": _jwt(sub="2", iat=1)}, True),
+        ({"cookie": "session=a; _ga=1"}, {"cookie": "session=a; _ga=2; csrf_token=x"}, False),
+        ({"cookie": "session=a"}, {"cookie": "session=b"}, True),
+        ({"cookie": "session=a"}, {"cookie": "_ga=2"}, False),
+    ],
+)
+async def test_only_another_user_counts_as_another_identity(
+    first: dict[str, Any], second: dict[str, Any], different: bool
+) -> None:
+    rows = [_row(20, "/api/orders/7", **first), _row(21, "/api/profile", **second)]
+
+    assert ("hint" in await _close(_Requests(rows))) is different
+
+
+@pytest.mark.parametrize(
+    "elsewhere",
+    [
+        _row(30, "/api/orders/8", user="tok-bob", host="other.test"),
+        _row(30, "/api/orders/8", user="tok-bob", port=8443),
+        _row(30, "/api/profile", user="tok-bob", host="other.test"),
+        _row(30, "/api/profile", user="tok-bob", port=8443),
+    ],
+)
+async def test_credentials_of_another_server_are_never_suggested(elsewhere: dict[str, Any]) -> None:
+    assert "hint" not in await _close(_Requests([ORDERS[0], elsewhere]))
+
+
+async def test_an_injection_hint_never_guesses_between_two_servers() -> None:
+    rows = [ORDERS[2], _row(31, "/search", query="q=1", host="other.test")]
+
+    assert "hint" not in await _close(
+        _Requests(rows), surface="GET /search", risk_area="SQL injection"
+    )
+
+
+async def test_no_second_lookup_while_one_hangs(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setattr(replay_hint, "_WAIT_SECONDS", 0.01)
+    requests = _Requests(ORDERS)
+    requests.delay = 0.1
+
+    await _close(requests)
+    await _close(requests, surface="GET /search", risk_area="SQL injection")
+
+    assert len(requests.queries) == 1
+    assert "took longer" in caplog.text
+    await asyncio.gather(*replay_hint._running)
 
 
 async def test_no_hint_when_the_surface_was_already_replayed(
@@ -151,7 +244,9 @@ async def test_no_hint_when_the_surface_was_already_replayed(
 async def test_the_hint_comes_once_per_agent() -> None:
     assert "hint" in await _close(_Requests(ORDERS))
     assert "hint" not in await _close(_Requests(ORDERS), surface="GET /api/orders/7")
-    assert "hint" in await _close(_Requests(ORDERS), surface="GET /api/orders", agent_id="agent-2")
+    assert "hint" in await _close(
+        _Requests(ORDERS), surface="GET /api/orders/{order}", agent_id="agent-2"
+    )
 
 
 async def test_the_surface_cannot_change_the_filter() -> None:
