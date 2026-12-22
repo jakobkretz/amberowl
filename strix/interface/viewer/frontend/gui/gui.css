@@ -79,7 +79,7 @@ button.link { padding: 0; border: 0; font-weight: 600; text-decoration: underlin
   .owl-asleep .owl-right .owl-upper-lid { animation-duration: 2.8s; }
   .owl-asleep { animation: owl-breathe 4.8s 2.8s ease-in-out infinite; }
   .owl-alert { animation: owl-glow 1.6s ease-in-out infinite; }
-  .owl-wink .owl-right .owl-upper-lid { animation: owl-wink 380ms; }
+  .owl-wink:not(.owl-asleep) .owl-right .owl-upper-lid { animation: owl-wink 380ms; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
@@ -270,7 +270,7 @@ button.expand { align-items: flex-start; padding: 0; border: 0; text-align: left
 .step fieldset { margin: 0; padding: 0; border: 0; }
 .step fieldset:disabled { opacity: 0.6; }
 .step label { display: grid; gap: 5px; font-size: 13px; color: var(--muted); }
-.step :is(input:not([type="checkbox"], [type="radio"]), textarea) { width: 100%; min-width: 0; font-size: 15px; color: var(--text); }
+.step :is(input:not([type="checkbox"], [type="radio"]), select, textarea) { width: 100%; min-width: 0; font-size: 15px; color: var(--text); }
 .step form.rows { gap: 20px; }
 .step textarea { resize: vertical; field-sizing: content; max-height: 50vh; }
 .step textarea.brief { min-height: 11em; }

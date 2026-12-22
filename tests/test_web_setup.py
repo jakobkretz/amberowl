@@ -357,7 +357,7 @@ async def test_the_models_of_an_aws_account_are_listed_for_that_profile(page: _S
     assert (await _command(tab, "setup.list_models", BEDROCK))["ok"]
     await _eventually(lambda: page.setup.phase == "idle")
     offered = page.setup.snapshot()["offered"]
-    # The region AWS was asked in, for the page to fill in.
+    # The region AWS was asked in: the page left it blank.
     assert offered == {"aws_profile": "pentest", "aws_region": "eu-central-1", "models": OFFER}
     assert page.models.tried[0]["AWS_PROFILE"] == "pentest"
     assert page.setup.snapshot()["verified"] is None
@@ -370,7 +370,12 @@ async def test_the_models_of_an_aws_account_are_listed_for_that_profile(page: _S
 
 
 @pytest.mark.parametrize(
-    "fields", [{"model": "openai/gpt-5.4"}, {**BEDROCK, "api_base": "https://proxy.example/v1"}]
+    "fields",
+    [
+        {"model": "openai/gpt-5.4"},
+        {"model": "eu.anthropic.claude"},
+        {**BEDROCK, "api_base": "https://proxy.example/v1"},
+    ],
 )
 async def test_aws_is_only_asked_for_its_own_models(page: _Start, fields: dict[str, str]) -> None:
     tab = await page.tab()
@@ -764,7 +769,8 @@ async def test_the_process_kept_ready_is_replaced_and_ended(
     last = checker._spare
     assert last is not None
     checker.close()
-    assert last.poll() is not None
+    await _eventually(lambda: last.poll() is not None)
+    assert last.returncode == 0
 
 
 def test_a_process_nobody_needed_ends_without_reading_settings(

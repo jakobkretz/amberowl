@@ -51,11 +51,11 @@ function Exchange({ test, running }: { test: NonNullable<SetupState["test"]>; ru
   );
 }
 
-function Offered({ models, model, onChoose }: { models: NonNullable<SetupState["offered"]>["models"]; model: string; onChoose: (id: string) => void }) {
+function Offered({ aws_region, models, model, onChoose }: NonNullable<SetupState["offered"]> & { model: string; onChoose: (id: string) => void }) {
   const groups = [["Can use tools", true], ["Tool use not confirmed", false]] as const;
   return (
     <>
-      <label>Models in this region
+      <label>Models in {aws_region}
         <select value={models.some(({ id }) => id === model) ? model : ""} onChange={(event) => onChoose(event.target.value)}>
           <option value="" disabled>{models.length ? `Choose one of ${models.length}` : "None found"}</option>
           {groups.map(([title, tools]) => {
@@ -125,7 +125,9 @@ function Form({ setup, defaults }: { setup: SetupState; defaults: Defaults }) {
     aws_profile: bedrock ? profile.trim() : "", aws_region: bedrock ? region.trim() : "",
   };
   const { offered } = setup;
-  const choices = bedrock && offered?.aws_profile === connection.aws_profile && offered.aws_region === connection.aws_region ? offered.models : null;
+  // A blank region means the one of the profile, for the list and for the scan.
+  const choices = bedrock && offered?.aws_profile === connection.aws_profile
+    && (!connection.aws_region || offered.aws_region === connection.aws_region) ? offered : null;
   const wanted = lines(targets);
   const budgetValid = !budget.trim() || Number(budget) > 0;
   const missing = [
@@ -147,11 +149,6 @@ function Form({ setup, defaults }: { setup: SetupState; defaults: Defaults }) {
     if (setup.test?.answer !== undefined && tested.current) setKey((current) => (current === tested.current ? "" : current));
     tested.current = "";
   }, [setup]);
-
-  // Without a region AWS uses the one of the profile. The scan has to use the same.
-  useEffect(() => {
-    if (offered) setRegion((current) => current.trim() || offered.aws_region);
-  }, [offered]);
 
   const attempt = (step: Phase, action: Promise<unknown>) => {
     setProblem("");
@@ -183,7 +180,7 @@ function Form({ setup, defaults }: { setup: SetupState; defaults: Defaults }) {
     setProfile(verified.aws_profile);
     setRegion(verified.aws_region);
     setKey("");
-    testButton.current?.focus();
+    document.getElementById("model")?.focus();
   };
   const start = () => {
     if (!idle || missing.length || !verified) return;
@@ -255,7 +252,7 @@ function Form({ setup, defaults }: { setup: SetupState; defaults: Defaults }) {
                   </label>
                 </div>
               )}
-              {choices && <Offered models={choices} model={connection.model} onChoose={setModel} />}
+              {choices && <Offered {...choices} model={connection.model} onChoose={setModel} />}
               {!chatgpt && <div className="pair">
                 <label>API key
                   <input type="password" value={key} onChange={(event) => { keyFor.current = provider(model); setKey(event.target.value); }} placeholder={defaults.has_key || verified ? "Keep the current key" : bedrock ? "Not needed with a profile" : "Only sent to this provider"} autoComplete="off" />

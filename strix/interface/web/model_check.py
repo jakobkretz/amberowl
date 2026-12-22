@@ -14,6 +14,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
@@ -64,10 +65,13 @@ class ModelChecker:
             )
 
     def close(self) -> None:
+        """Let the waiting process end by itself, without waiting for it.
+
+        Killing the packaged binary would only hit its launcher.
+        """
         spare, self._spare = self._spare, None
         if spare is not None:
-            spare.kill()
-            spare.communicate()
+            threading.Thread(target=spare.communicate, daemon=True).start()
 
     async def ask(self, environment: Mapping[str, str]) -> dict[str, Any]:
         """``answer`` and ``seconds``, or ``error`` with the reason."""
@@ -136,8 +140,8 @@ def _handle(request: dict[str, Any], config: str | None) -> dict[str, Any]:
         reload_settings()
     if request["task"] == "bedrock_models":
         try:
-            region, models = list_bedrock_models(load_settings().llm.api_key or "")
-        except ValueError as exc:
+            region, models = list_bedrock_models()
+        except Exception as exc:  # noqa: BLE001 - the reason is the result
             return {"error": _without_secrets(str(exc))[:_MAX_ERROR]}
         return {"aws_region": region, "models": models}
     return _ask()

@@ -14,7 +14,6 @@ from urllib.parse import urlsplit
 from botocore.exceptions import BotoCoreError
 
 from strix.config import codex, load_settings
-from strix.config.models import is_bedrock_route
 from strix.core.scope_policy import parse_rules
 from strix.core.secrets_vault import get_vault
 from strix.interface.scan_setup import PREFLIGHT_QUESTION
@@ -267,7 +266,7 @@ class ScanSetup:
             self._environment = None
 
     def _list_models(self, wanted: Connection) -> None:
-        if not is_bedrock_route(wanted.model):
+        if not wanted.model.startswith("bedrock/"):
             raise ValueError("Only Bedrock offers a list of models")
         if wanted.api_base:
             # The list comes from AWS, which must not get the key of another address.

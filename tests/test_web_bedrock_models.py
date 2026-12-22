@@ -76,8 +76,8 @@ def listing(monkeypatch: pytest.MonkeyPatch) -> Callable[..., list[dict[str, Any
             def paginate(self, **_kwargs: Any) -> list[dict[str, Any]]:
                 return [{"inferenceProfileSummaries": page} for page in pages]
 
-        monkeypatch.setattr(bedrock_models, "_client", lambda _key: (Client(), "eu-central-1"))
-        return list_bedrock_models("")[1]
+        monkeypatch.setattr(bedrock_models, "_client", lambda: (Client(), "eu-central-1"))
+        return list_bedrock_models()[1]
 
     return run
 
@@ -110,21 +110,21 @@ def test_known_tool_use_is_marked(listing: Callable[..., list[dict[str, Any]]]) 
 
 @pytest.mark.usefixtures("aws")
 def test_a_lost_sign_in_says_what_to_do(monkeypatch: pytest.MonkeyPatch) -> None:
-    def refuse(_key: str) -> Any:
+    def refuse() -> Any:
         raise UnauthorizedSSOTokenError
 
     monkeypatch.setattr(bedrock_models, "_client", refuse)
     with pytest.raises(ValueError, match=r"sign-in is missing or has expired\. Sign in first"):
-        list_bedrock_models("")
+        list_bedrock_models()
 
 
 @pytest.mark.usefixtures("aws")
 def test_a_missing_region_or_login_is_named(monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(ValueError, match="region"):
-        list_bedrock_models("")
+        list_bedrock_models()
     monkeypatch.setenv("AWS_PROFILE", "pentest")
     with pytest.raises(ValueError, match="No AWS credentials"):
-        list_bedrock_models("")
+        list_bedrock_models()
 
 
 @pytest.mark.usefixtures("aws")
@@ -148,13 +148,17 @@ async def test_the_real_client_signs_with_the_chosen_keys(monkeypatch: pytest.Mo
     monkeypatch.setenv("AWS_REGION", "eu-central-1")
     monkeypatch.setenv("AWS_ACCESS_KEY_ID", "AKID" + "EXAMPLE")
     monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "secret")
+    # Keys of other providers, which the model settings would pick up.
+    monkeypatch.setenv("OPENAI_API_KEY", "openai-key")
+    monkeypatch.setenv("LLM_API_KEY", "other-key")
     try:
         with pytest.raises(ValueError, match=r"refused to list the models.*not allowed"):
-            await asyncio.to_thread(list_bedrock_models, "")
+            await asyncio.to_thread(list_bedrock_models)
+        assert seen
+        assert all("Credential=AKIDEXAMPLE/" in header for header in seen)
+        monkeypatch.setenv("AWS_BEARER_TOKEN_BEDROCK", "bedrock-key")
         # botocore only sends such a key over https, so it chose the key and stopped there.
         with pytest.raises(ValueError, match="Bearer authorization requires"):
-            await asyncio.to_thread(list_bedrock_models, "bedrock-key")
+            await asyncio.to_thread(list_bedrock_models)
     finally:
         await runner.cleanup()
-    assert seen
-    assert all("Credential=AKIDEXAMPLE/" in header for header in seen)

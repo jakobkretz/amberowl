@@ -22,13 +22,13 @@ _NO_CREDENTIALS = "No AWS credentials found. Choose an AWS profile first"
 _CONFIG = Config(connect_timeout=5, read_timeout=15, retries={"total_max_attempts": 2})
 
 
-def list_bedrock_models(api_key: str) -> tuple[str, list[dict[str, Any]]]:
+def list_bedrock_models() -> tuple[str, list[dict[str, Any]]]:
     """The region asked and its models.
 
     Each has the ``id`` for STRIX_LLM, a ``name``, and whether it is known to use ``tools``.
     """
     try:
-        client, region = _client(api_key)
+        client, region = _client()
         found = _usable_models(client)
     except ClientError as exc:
         error = cast("dict[str, str]", cast("Any", exc).response.get("Error", {}))
@@ -52,8 +52,9 @@ def list_bedrock_models(api_key: str) -> tuple[str, list[dict[str, Any]]]:
     ]
 
 
-def _client(api_key: str) -> tuple[Any, str]:
-    session = cast("Any", Session(profile=os.environ.get("AWS_PROFILE_NAME") or None))
+def _client() -> tuple[Any, str]:
+    session = cast("Any", Session())
+    # The order of LiteLLM, which does not look at AWS_PROFILE_NAME for the region.
     region = (
         os.environ.get("AWS_REGION_NAME")
         or os.environ.get("AWS_REGION")
@@ -62,10 +63,9 @@ def _client(api_key: str) -> tuple[Any, str]:
     if not region:
         raise ValueError("Enter the AWS region first")
     keys: dict[str, str] = {}
-    if api_key:
-        os.environ["AWS_BEARER_TOKEN_BEDROCK"] = api_key
-    elif not os.environ.get("AWS_BEARER_TOKEN_BEDROCK"):
-        # LiteLLM decides which profile, role or key the scan uses, so it decides here too.
+    if not os.environ.get("AWS_BEARER_TOKEN_BEDROCK"):
+        # LiteLLM decides which profile or role the scan uses, so it decides here too.
+        # Like LiteLLM, never fall back to LLM_API_KEY: it may belong to another provider.
         credentials: Any = cast("Any", BaseAWSLLM()).get_credentials()
         if credentials is None:
             raise ValueError(_NO_CREDENTIALS)
