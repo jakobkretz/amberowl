@@ -7,6 +7,7 @@ import json
 import logging
 import tempfile
 import time
+from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, cast
@@ -97,6 +98,7 @@ class AgentCoordinator:
         # The operator's own pause, which ending a provider pause must not lift.
         self._operator_hold = False
         self._resume_epoch = 0
+        self._tools_waiting: Counter[str] = Counter()
         self._pause_reason: str | None = None
         self._pause_detail: str | None = None
         self._budget_policy: BudgetPolicy = "stop"
@@ -220,19 +222,23 @@ class AgentCoordinator:
         parallel tool calls the agent may be parked for something else meanwhile,
         and a resume wakes only agents parked by the pause.
         """
-        epoch = await self.pause_for_provider(
-            agent_id, reason, SIGN_IN_LOST[reason], seen_epoch=seen_epoch
-        )
-        while True:
-            async with self._lock:
-                status = self.statuses.get(agent_id)
-                if self._budget_stopped or status not in ACTIVE_STATUSES:
-                    return False
-                if self._resume_epoch != epoch:
-                    if status == "budget_paused":
-                        self._set_status_locked(agent_id, "running")
-                    break
-            await asyncio.sleep(_SIGN_IN_POLL_S)
+        self._tools_waiting[agent_id] += 1
+        try:
+            epoch = await self.pause_for_provider(
+                agent_id, reason, SIGN_IN_LOST[reason], seen_epoch=seen_epoch
+            )
+            while True:
+                async with self._lock:
+                    status = self.statuses.get(agent_id)
+                    if self._budget_stopped or status not in ACTIVE_STATUSES:
+                        return False
+                    if self._resume_epoch != epoch:
+                        if status == "budget_paused":
+                            self._set_status_locked(agent_id, "running")
+                        break
+                await asyncio.sleep(_SIGN_IN_POLL_S)
+        finally:
+            self._tools_waiting[agent_id] -= 1
         await self._maybe_snapshot()
         return True
 
@@ -575,8 +581,9 @@ class AgentCoordinator:
             and self._budget_policy != "pause"
         ):
             await self.resume_from_budget_pause(exclude=target_agent_id)
-        # Parked with an open stream: a tool waits for the pause to end and then goes on.
-        in_paused_tool = self.statuses.get(target_agent_id) == "budget_paused"
+        # Such a tool goes on once the pause ends, so the message must not cancel it. The
+        # status does not tell: an earlier message has already set it to "waiting".
+        in_paused_tool = self._tools_waiting[target_agent_id] > 0
         if from_user and self._pause_reason is not None:
             await self.lift_provider_pause()
         async with self._lock:

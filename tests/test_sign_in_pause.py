@@ -481,13 +481,18 @@ async def test_a_tool_waits_even_if_its_agent_is_parked_for_something_else() -> 
     assert coordinator.statuses["root"] == "waiting"
 
 
-async def test_a_message_that_ends_the_pause_does_not_cut_off_the_waiting_tool() -> None:
+async def test_messages_before_and_after_the_sign_in_do_not_cut_off_the_waiting_tool() -> None:
     coordinator = await _watched()
     stream = MagicMock()
     await coordinator.attach_runtime("root", interrupt_on_message=True, resumable=True)
     await coordinator.attach_stream("root", stream)
-    wait = asyncio.create_task(wait_for_sign_in(_lost(), seen_epoch=0))
-    await _until(lambda: coordinator.pause_reason is not None)
-    await coordinator.send("root", {"from": "user", "content": "signed in"})
-    stream.cancel.assert_called_once_with(mode="after_turn")
-    assert await asyncio.wait_for(wait, 2)
+    for text in ("go on", "now I am signed in"):
+        epoch = coordinator.resume_epoch
+        wait = asyncio.create_task(wait_for_sign_in(_lost(), seen_epoch=epoch))
+        await _until(lambda: coordinator.pause_reason is not None)
+        await coordinator.send("root", {"from": "user", "content": text})
+        assert await asyncio.wait_for(wait, 2)
+    assert [call.kwargs["mode"] for call in stream.cancel.call_args_list] == ["after_turn"] * 2
+    # Nothing waits any more: a message interrupts at once, as before.
+    await coordinator.send("root", {"from": "user", "content": "stop that"})
+    assert stream.cancel.call_args.kwargs["mode"] == "immediate"
