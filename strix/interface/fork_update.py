@@ -21,6 +21,7 @@ conflict; this module reuses its environment and version helpers.
 from __future__ import annotations
 
 import hashlib
+import importlib.util
 import json
 import logging
 import os
@@ -216,9 +217,29 @@ def _pipx_install(*args: str) -> list[str]:
     return ["pipx", "install", *args, *([f"--suffix={suffix}"] if suffix else []), "--force"]
 
 
-def _package_upgrade_argv() -> list[str]:
-    """Reinstall this fork from its repository with the tool that installed it."""
+def _has_app() -> bool:
+    """Whether the window of ``amberowl app`` is installed too. A reinstall has to keep it."""
+    return importlib.util.find_spec("PySide6") is not None
+
+
+def _source(*, with_app: bool) -> str:
     source = f"git+{FORK_GIT_URL}"
+    return f"{PACKAGE}[app] @ {source}" if with_app else source
+
+
+def app_install_command() -> str:
+    """How to add the window to this installation, or to install amberowl with it."""
+    root = None if is_binary_install() else checkout_root()
+    if root is not None:
+        return _reinstall_command(root, with_app=True)
+    if is_binary_install():
+        return shlex.join(["pipx", "install", _source(with_app=True)])
+    return shlex.join(_package_upgrade_argv(with_app=True))
+
+
+def _package_upgrade_argv(*, with_app: bool | None = None) -> list[str]:
+    """Reinstall this fork from its repository with the tool that installed it."""
+    source = _source(with_app=_has_app() if with_app is None else with_app)
     method = get_install_method()
     if method == "pipx":
         return _pipx_install(source)
@@ -238,13 +259,14 @@ def get_upgrade_command() -> str:
     return shlex.join(_package_upgrade_argv())
 
 
-def _reinstall_command(root: Path) -> str:
+def _reinstall_command(root: Path, *, with_app: bool | None = None) -> str:
     method = get_install_method()
+    folder = f"{root}[app]" if (_has_app() if with_app is None else with_app) else str(root)
     if method == "pipx":
-        return shlex.join(_pipx_install("--editable", str(root)))
+        return shlex.join(_pipx_install("--editable", folder))
     if method == "uv":
-        return shlex.join(["uv", "tool", "install", "--editable", str(root), "--force"])
-    return shlex.join([sys.executable, "-m", "pip", "install", "--editable", str(root)])
+        return shlex.join(["uv", "tool", "install", "--editable", folder, "--force"])
+    return shlex.join([sys.executable, "-m", "pip", "install", "--editable", folder])
 
 
 def notify_update(console: Console) -> None:
