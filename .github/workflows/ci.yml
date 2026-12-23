@@ -52,6 +52,26 @@ jobs:
         env:
           SHARD: ${{ matrix.shard }}
 
+  # amberowl also runs in PowerShell. Only the sandbox is always Linux.
+  windows:
+    name: windows (${{ matrix.shard }} of 4)
+    runs-on: windows-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-python-env
+      # A hanging test ends the run and shows where it hung.
+      - run: uv run --frozen pytest -q --shard "$SHARD/4" -o faulthandler_timeout=120 -o faulthandler_exit_on_timeout=true
+        shell: bash
+        env:
+          SHARD: ${{ matrix.shard }}
+
   # The checks that main requires. Each one passes only if every part above did.
   pytest:
     name: pytest (${{ matrix.python-version }})

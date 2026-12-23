@@ -6,6 +6,7 @@ import asyncio
 import base64
 import hashlib
 import socket
+import sys
 import threading
 import urllib.error
 import urllib.request
@@ -118,7 +119,8 @@ async def test_boto_can_use_the_saved_token(
     )
     assert provider.load_token().get_frozen_token().token == "at"  # noqa: S105
     (saved,) = folder.iterdir()
-    assert saved.stat().st_mode & 0o077 == 0
+    if sys.platform != "win32":
+        assert saved.stat().st_mode & 0o077 == 0
 
 
 class _Browser:
