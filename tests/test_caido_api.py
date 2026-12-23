@@ -33,12 +33,18 @@ class _Caido:
         answer = SimpleNamespace(
             request=SimpleNamespace(id=8), response=SimpleNamespace(raw=b"ok"), error=None
         )
-        self.request = SimpleNamespace(get=self._returns(SimpleNamespace(request=original)))
+        self._original = SimpleNamespace(request=original)
+        self.request = SimpleNamespace(get=self._get)
         self.replay = SimpleNamespace(
             sessions=SimpleNamespace(create=self._returns(SimpleNamespace(id="s"))),
             entries=SimpleNamespace(get=self._returns(answer)),
         )
         self.graphql = SimpleNamespace(mutation=self._mutation)
+
+    async def _get(self, _request_id: str, options: Any) -> Any:
+        # The real SDK fails on an answer that lacks one of the two.
+        assert (options.request_raw, options.response_raw) == (True, True)
+        return self._original
 
     @staticmethod
     def _returns(value: Any) -> Any:

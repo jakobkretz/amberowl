@@ -251,8 +251,8 @@ def test_the_warden_only_joins_the_network_of_its_sandbox(policy: ScopePolicy) -
 
     assert engine.started["network_mode"] == "container:c1"
     assert engine.started["cap_add"] == ["NET_ADMIN"]
-    assert "volumes" not in engine.started
-    assert "ports" not in engine.started
+    more = {"privileged", "pid_mode", "mounts", "volumes", "devices", "security_opt", "ports"}
+    assert not more & engine.started.keys()
     assert not warden.removed
 
 
@@ -289,7 +289,7 @@ def test_the_sandbox_is_released_only_after_the_warden_is_ready(policy: ScopePol
         }
     )
     engine = _Docker(warden)
-    run, execute = engine._run, sandbox.exec_run
+    run, execute, ran = engine._run, sandbox.exec_run, sandbox.ran
 
     def started(image: str, **kwargs: Any) -> _Container:
         order.append("warden")
@@ -306,6 +306,9 @@ def test_the_sandbox_is_released_only_after_the_warden_is_ready(policy: ScopePol
     docker_client._start_scope_warden(engine, "c1", "image")
 
     assert order == ["warden", "released"]
+    # Names are asked at the warden, or its rules never learn the addresses.
+    (released,) = [c[-1] for c in ran if scope_warden.SANDBOX_READY_MARKER in c[-1]]
+    assert "nameserver 127.0.0.1" in released
     rules = base64.b64decode(engine.started["environment"]["STRIX_NFT_RULES"]).decode()
     assert "203.0.113.10/32" in rules
     # Only exact names are looked up: a wildcard has no address of its own.
