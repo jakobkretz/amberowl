@@ -37,7 +37,12 @@ _AUTHORIZATION = re.compile(
 )
 _INJECTION = re.compile(r"(?<!prompt )\binjection|\bsqli\b|\bssti\b", re.I)
 # Tests that leave their payload in the target, so a write there succeeded.
-_STORED = re.compile(r"\b(?:stored|persist\w*|second[- ]order|blind xss)\b", re.I)
+_STORED = re.compile(
+    r"\b(?:(?:stored|persistent)[ -](?:dom[ -])?"
+    r"(?:xss|html|cross|sqli|ssti|\w+ injection|injection)"
+    r"|xss\W+(?:stored|persistent)|blind xss|second[ -]order)",
+    re.I,
+)
 _WRITES = re.compile(r"\b(?:POST|PUT|PATCH|DELETE)\b")
 # A path after a host, or one that starts a word: "email/password" names none.
 _SURFACE = re.compile(

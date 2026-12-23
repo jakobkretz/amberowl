@@ -263,7 +263,10 @@ async def test_no_hint_when_the_surface_was_already_replayed(
         ("GET /api/items/:id", "Stored XSS", "no_issue_found", False),
         ("PUT /api/items/:id", "Stored XSS", "reported", False),
         ("PUT /api/items/:id", "Stored XSS", "needs_follow_up", False),
+        ("POST /api/notes", "XSS (stored)", "no_issue_found", True),
         ("POST /upload", "XXE", "no_issue_found", False),
+        ("POST /api/users", "password stored in plaintext", "no_issue_found", False),
+        ("POST /login", "persistent session", "no_issue_found", False),
         ("PUT the comment field", "Stored XSS", "no_issue_found", False),
     ],
 )
