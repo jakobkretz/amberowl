@@ -249,8 +249,9 @@ async def _authorization_hint(client: Client, rows: list[_Row]) -> str | None:
         return None
     return (
         "diff_replay has not compared two users on this surface. "
-        f"Request {owner.request.id} reads an object here and request {other.request.id} carries different credentials. Unless both are "
-        f"sessions of one account, diff_replay(request_ids=['{owner.request.id}'], "
+        f"Request {owner.request.id} reads an object here and request {other.request.id} "
+        "carries different credentials. Unless both are sessions of one account, "
+        f"diff_replay(request_ids=['{owner.request.id}'], "
         f"identities=['{other.request.id}', 'anonymous']) compares what each one receives. "
         "If it finds a leak, move this row with update_coverage."
     )
