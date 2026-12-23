@@ -1,26 +1,173 @@
 name: CI
 
 on:
+  pull_request:
+  push:
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  windows:
-    name: windows (${{ matrix.shard }} of 4)
-    runs-on: windows-latest
-    timeout-minutes: 30
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-python-env
+      - run: uv lock --check
+      - run: uv run --frozen ruff check .
+      - run: uv run --frozen ruff format --check .
+      - run: uv run --frozen mypy strix/
+      # Only what is clean so far, the rest of the package is not.
+      - run: uv run --frozen pyright strix/interface/web strix/interface/doctor.py strix/interface/fork_update.py
+      - run: uv run --frozen bandit -r strix/ -c pyproject.toml
+
+  # The suite takes ten minutes in one go, so four jobs share it for each version.
+  tests:
+    name: tests (${{ matrix.python-version }}, ${{ matrix.shard }} of 4)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
+        python-version: ['3.12', '3.14']
         shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-python-env
-      - run: uv run --frozen pytest -q -rfE --tb=short --durations=15 -v -o faulthandler_timeout=60 -o faulthandler_exit_on_timeout=true --shard "$SHARD/4"
-        shell: bash
+        with:
+          python-version: ${{ matrix.python-version }}
+      - run: uv run --frozen pytest -q --shard "$SHARD/4"
         env:
           SHARD: ${{ matrix.shard }}
+
+  # The checks that main requires. Each one passes only if every part above did.
+  pytest:
+    name: pytest (${{ matrix.python-version }})
+    needs: tests
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      matrix:
+        python-version: ['3.12', '3.14']
+    steps:
+      - name: Every part of the suite passed
+        env:
+          RESULT: ${{ needs.tests.result }}
+        run: test "$RESULT" = success
+
+  tui:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: strix/interface/tui
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@44694675825211faa026b3c33043df3e48a5fa00  # v6.0.0
+        with:
+          go-version-file: strix/interface/tui/go.mod
+          cache-dependency-path: strix/interface/tui/go.sum
+      - run: test -z "$(gofmt -l .)"
+      - run: go vet ./...
+      - run: CGO_ENABLED=0 go build -trimpath -o /dev/null ./cmd/strix-tui
+      - run: go test -race ./...
+
+  viewer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: strix/interface/viewer/frontend
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020  # v7.0.0
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: strix/interface/viewer/frontend/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - run: npx tsc --noEmit
+      - name: Committed viewer and GUI bundles match the build
+        run: git -C "$GITHUB_WORKSPACE" diff --exit-code --stat -- strix/interface/viewer/static strix/interface/web/static && test -z "$(git -C "$GITHUB_WORKSPACE" status --porcelain -- strix/interface/viewer/static strix/interface/web/static)"
+
+  wheel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@44694675825211faa026b3c33043df3e48a5fa00  # v6.0.0
+        with:
+          go-version-file: strix/interface/tui/go.mod
+          cache-dependency-path: strix/interface/tui/go.sum
+      - uses: ./.github/actions/setup-python-env
+      - run: uv build --wheel
+      - name: Wheel ships the TUI sidecar and the viewer bundle
+        run: |
+          uv run --frozen python - <<'PY'
+          import glob, zipfile
+          (wheel,) = glob.glob("dist/*.whl")
+          names = zipfile.ZipFile(wheel).namelist()
+          assert "strix/bin/strix-tui" in names, names
+          assert "strix/interface/viewer/static/index.html" in names, names
+          for page in ("index.html", "app.js", "app.css"):
+              assert f"strix/interface/web/static/{page}" in names, names
+          assert not any(name.startswith("strix/interface/viewer/frontend/") for name in names)
+          assert not any(name.startswith("strix/interface/tui/cmd/") for name in names)
+          PY
+      - name: Install into a clean environment and run the CLI
+        env:
+          UV_EXCLUDE_NEWER: 5 days
+        run: |
+          uv venv --python 3.12 /tmp/strix-smoke
+          uv pip install --python /tmp/strix-smoke/bin/python dist/*.whl
+          /tmp/strix-smoke/bin/strix --version
+          /tmp/strix-smoke/bin/strix --help >/dev/null
+      - name: Vertex AI and Bedrock dependencies install with the wheel
+        run: /tmp/strix-smoke/bin/python -c "import google.auth.transport.requests, boto3"
+
+  # The default sandbox image is pinned by digest. Fails when the tag was
+  # moved to another image, or when the pin was typed wrong.
+  sandbox-pin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Pinned sandbox digest matches the registry
+        shell: bash
+        run: |
+          set -euo pipefail
+          ref="$(grep -A3 'image: str = Field' strix/config/settings.py | tr -d ' "\n' | grep -oE 'ghcr.io/[^)@,]+@sha256:[0-9a-f]{64}')"
+          if [[ ! "${ref}" =~ ^ghcr\.io/[^@]+@sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::no digest-pinned default image found in strix/config/settings.py"
+            exit 1
+          fi
+          name="${ref%@*}"
+          want="${ref#*@}"
+          got="$(docker buildx imagetools inspect "${name}" --format '{{json .Manifest}}' | jq -r .digest)"
+          echo "${name}: pinned ${want}, registry ${got}"
+          if [ "${got}" != "${want}" ]; then
+            echo "::error::${name} points to ${got}, not the pinned ${want}"
+            exit 1
+          fi
