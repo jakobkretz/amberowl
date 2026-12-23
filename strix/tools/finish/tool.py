@@ -20,6 +20,10 @@ logger = logging.getLogger(__name__)
 _FOLLOW_UP_REMINDED: set[str] = set()
 _FOLLOW_UP_LISTED = 30
 
+# Root agents already told that the fixed checks still run.
+_CHECKS_REMINDED: set[str] = set()
+_CHECKS_WAIT_SECONDS = 40.0
+
 
 def _follow_up_reminder(agent_id: str) -> dict[str, Any] | None:
     """A refusal listing open ``needs_follow_up`` rows, the first time only."""
@@ -51,6 +55,28 @@ def _follow_up_reminder(agent_id: str) -> dict[str, Any] | None:
             for e in open_rows[:_FOLLOW_UP_LISTED]
         ],
         "open_follow_ups_not_listed": max(0, len(open_rows) - _FOLLOW_UP_LISTED),
+    }
+
+
+async def _fixed_checks_running(agent_id: str, *, refuse: bool) -> dict[str, Any] | None:
+    """Wait for the fixed checks; refuse once if they still run, then end them."""
+    from strix.core.checks import current_checks
+
+    checks = current_checks()
+    if checks is None or await checks.settle(_CHECKS_WAIT_SECONDS):
+        return None
+    if not refuse or agent_id in _CHECKS_REMINDED:
+        await checks.stop()
+        return None
+    _CHECKS_REMINDED.add(agent_id)
+    return {
+        "success": False,
+        "scan_completed": False,
+        "error": (
+            "The fixed checks of this scan are still running and will send their results as a "
+            "message. Use the time for open coverage rows, or wait for messages. Calling "
+            "finish_scan again ends them without a result."
+        ),
     }
 
 
@@ -413,6 +439,11 @@ async def finish_scan(
         )
 
     budget_ended = coordinator is not None and (reserve_stopped or coordinator.budget_stopped)
+    if parent_id is None and isinstance(me, str):
+        running = await _fixed_checks_running(me, refuse=not budget_ended)
+        if running is not None:
+            return json.dumps(running, ensure_ascii=False, default=str)
+
     if coordinator is not None and parent_id is None and isinstance(me, str) and not budget_ended:
         unread = await _unread_messages(coordinator, me)
         if unread is not None:
