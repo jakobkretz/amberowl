@@ -20,7 +20,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-python-env
-      - run: uv run --frozen pytest -q -rfE --tb=short --durations=15 --shard "$SHARD/4"
+      - run: uv run --frozen pytest -q -rfE --tb=short --durations=15 -v -o faulthandler_timeout=60 -o faulthandler_exit_on_timeout=true --shard "$SHARD/4"
         shell: bash
         env:
           SHARD: ${{ matrix.shard }}
