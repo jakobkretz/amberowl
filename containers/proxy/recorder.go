@@ -61,6 +61,29 @@ const insert = `INSERT INTO exchanges (created_at, source, protocol, host, port,
 path, query, ext, error, status, answered_at, roundtrip_ms, response_length, request_raw, response_raw)
 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
 
+// Places of columns in insert.
+const (
+	columnSource   = 1
+	columnError    = 10
+	columnResponse = 16
+)
+
+type querier interface {
+	Exec(query string, args ...any) (sql.Result, error)
+}
+
+// insertRow stores one entry and returns its id.
+func insertRow(db querier, row []any) (int64, error) {
+	done, err := db.Exec(insert, row...)
+	for try := 1; try < busyTries && isBusy(err); try++ {
+		done, err = db.Exec(insert, row...)
+	}
+	if err != nil {
+		return 0, err
+	}
+	return done.LastInsertId()
+}
+
 type finished struct {
 	host  string
 	port  int
@@ -81,7 +104,8 @@ type recorder struct {
 	stopped  bool
 }
 
-func openRecorder(path string) (*recorder, error) {
+// openHistory opens the file, and makes it and its tables when they are missing.
+func openHistory(path string) (*sql.DB, error) {
 	// It holds real credentials. SQLite gives its side files the rights of this one.
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
@@ -100,6 +124,15 @@ func openRecorder(path string) (*recorder, error) {
 	}
 	db.SetMaxOpenConns(1)
 	if _, err = db.Exec(schema); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return db, nil
+}
+
+func openRecorder(path string) (*recorder, error) {
+	db, err := openHistory(path)
+	if err != nil {
 		return nil, err
 	}
 	r := &recorder{
