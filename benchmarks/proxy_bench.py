@@ -132,6 +132,7 @@ def _connect(port: int, proxy: int | None) -> ssl.SSLSocket:
     context = ssl.create_default_context()
     context.check_hostname = False
     context.verify_mode = ssl.CERT_NONE
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
     return context.wrap_socket(plain, server_hostname="localhost")
 
 
@@ -159,6 +160,7 @@ def _load_worker(
     context = ssl.create_default_context()
     context.check_hostname = False
     context.verify_mode = ssl.CERT_NONE
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
 
     target = TARGET if tls else PLAIN_TARGET
     prefix = b"http://localhost:%d" % target if proxy and not tls else b""
