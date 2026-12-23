@@ -55,6 +55,15 @@ def test_the_page_sends_every_field_of_a_start() -> None:
     assert _fields("Continued") == setup.CONTINUE_FIELDS
 
 
+def test_the_texts_are_written_only_once() -> None:
+    # Short ones, like "Block" or "deep", are also ordinary words of the code.
+    texts = {text for text in _sentences(TEXTS) if len(text) > 15}
+    assert len(texts) > 40
+    for name, source in _page().items():
+        for text in texts:
+            assert text not in source, (name, text)
+
+
 def test_the_built_page_has_its_texts() -> None:
     built = (Path(web_server.__file__).parent / "static" / "app.js").read_text(encoding="utf-8")
     for text in _sentences(TEXTS):

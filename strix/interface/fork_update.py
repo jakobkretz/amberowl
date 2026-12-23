@@ -31,6 +31,7 @@ import shlex
 import shutil
 import subprocess  # nosec B404
 import sys
+import sysconfig
 import threading
 import time
 from pathlib import Path
@@ -66,6 +67,7 @@ _MAIN_BRANCH = "main"
 _SUFFIX_RE = re.compile(r"^[\w.-]*$")
 _GIT_INFO_TIMEOUT_SECONDS = 10
 _UNINSTALL_TIMEOUT_SECONDS = 120
+_APP_PACKAGES = ("pyside6-essentials", "shiboken6")
 
 _cache_lock = threading.Lock()
 
@@ -224,25 +226,79 @@ def _as_typed(argv: list[str]) -> str:
     return subprocess.list2cmdline(argv) if sys.platform == "win32" else shlex.join(argv)
 
 
-def _needed_by_others(packages: tuple[str, ...]) -> bool:
-    for package in importlib.metadata.distributions():
-        name = re.sub(r"[-_.]+", "-", package.metadata["Name"] or "").lower()
-        if name in {PACKAGE, FORMER_PACKAGE, *packages}:
-            continue
-        for needed in package.requires or ():
-            if re.sub(r"[-_.]+", "-", needed).lower().startswith(("pyside6", "shiboken6")):
-                return True
-    return False
+def _plain_name(requirement: str) -> str:
+    return re.sub(r"[-_.]+", "-", requirement).lower()
 
 
-def _uninstall_argv(method: str, packages: tuple[str, ...]) -> list[str]:
+def _app_window_is_left() -> bool:
+    """Whether Qt is installed in this environment and nothing but amberowl asked for it."""
+    packages = {
+        _plain_name(package.metadata["Name"] or ""): package.requires or []
+        for package in importlib.metadata.distributions(path=[sysconfig.get_path("purelib")])
+    }
+    return _APP_PACKAGES[0] in packages and not any(
+        _plain_name(needed).startswith(("pyside6", "shiboken6"))
+        for name, requires in packages.items()
+        if name not in {PACKAGE, FORMER_PACKAGE, *_APP_PACKAGES}
+        for needed in requires
+    )
+
+
+def _program(name: str) -> str | None:
+    """The full path of a program, never one from the working directory.
+
+    That can be the code under test, and Windows looks there first.
+    """
+    found = shutil.which(name)
+    if found is None or not Path(found).is_absolute() or Path(found).parent == Path.cwd():
+        return None
+    return found
+
+
+def _uninstall_argv(method: str) -> list[str] | None:
     if importlib.util.find_spec("pip") is not None:
-        # -I: never import from the working directory, which may be the code under test.
-        return [sys.executable, "-I", "-m", "pip", "uninstall", "--yes", *packages]
+        return [sys.executable, "-I", "-m", "pip", "uninstall", "--yes", *_APP_PACKAGES]
     # An environment that uv made has no pip. pipx can use uv too, and may bring its own.
-    if method == "pipx" and shutil.which("uv") is None:
-        return ["pipx", "runpip", Path(sys.prefix).name, "uninstall", "--yes", *packages]
-    return ["uv", "pip", "uninstall", "--python", sys.executable, *packages]
+    if uv := _program("uv"):
+        return [
+            *(uv, "pip", "uninstall", "--no-config", "--python", sys.executable),
+            *_APP_PACKAGES,
+        ]
+    if method == "pipx" and (pipx := _program("pipx")):
+        return [pipx, "runpip", Path(sys.prefix).name, "uninstall", "--yes", *_APP_PACKAGES]
+    return None
+
+
+def _remove_app_window() -> None:
+    method = get_install_method()
+    if method not in ("pipx", "uv") or not _app_window_is_left():
+        return
+    if _read_cache().get("app_window_kept") == sys.prefix:
+        return
+    argv = _uninstall_argv(method)
+    if argv is None:
+        return
+    # Not stdout, which can be read by another program.
+    console = Console(stderr=True, soft_wrap=True, highlight=False)
+    console.print("[dim]Removing the packages of the former app window...[/]")
+    try:
+        done = subprocess.run(  # noqa: S603  # nosec B603
+            argv,
+            capture_output=True,
+            check=False,
+            cwd=Path.home(),
+            timeout=_UNINSTALL_TIMEOUT_SECONDS,
+        )
+        removed = done.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        removed = False
+    if not removed:
+        # Tried once: they only take space, and the next start should not wait again.
+        _write_cache(app_window_kept=sys.prefix)
+        console.print(
+            "[dim]That did not work. They only take space; to remove them, run:[/] "
+            f"[#60a5fa]{escape(_as_typed(argv))}[/]"
+        )
 
 
 def remove_app_window() -> None:
@@ -251,29 +307,10 @@ def remove_app_window() -> None:
     pipx installs an update over the old packages and leaves these behind. Only for an
     environment made for amberowl: in any other one they can belong to something else.
     """
-    method = get_install_method()
-    if method not in ("pipx", "uv") or importlib.util.find_spec("PySide6") is None:
-        return
-    packages = ("pyside6-essentials", "shiboken6")
-    if _needed_by_others(packages):
-        return
-    argv = _uninstall_argv(method, packages)
-    # Not stdout, which can be read by another program.
-    console = Console(stderr=True, soft_wrap=True, highlight=False)
     try:
-        done = subprocess.run(  # noqa: S603  # nosec B603
-            argv, capture_output=True, check=False, timeout=_UNINSTALL_TIMEOUT_SECONDS
-        )
-        removed = done.returncode == 0
-    except (OSError, subprocess.SubprocessError):
-        removed = False
-    if removed:
-        console.print("[dim]Removed the packages of the former app window.[/]")
-    else:
-        console.print(
-            "[dim]The packages of the former app window are no longer needed. "
-            f"Remove them with:[/] [#60a5fa]{escape(_as_typed(argv))}[/]"
-        )
+        _remove_app_window()
+    except Exception:  # noqa: BLE001 - tidying up must never keep a scan from starting
+        logger.debug("could not remove the packages of the app window", exc_info=True)
 
 
 def _package_upgrade_argv() -> list[str]:

@@ -375,9 +375,11 @@ def _former_app(
     monkeypatch.setattr(
         "importlib.util.find_spec", lambda name: object() if name != "pip" or has_pip else None
     )
-    monkeypatch.setattr("shutil.which", lambda _name: "/bin/uv" if has_uv else None)
     monkeypatch.setattr(
-        "importlib.metadata.distributions", lambda: [own, qt, _Package("shiboken6"), *others]
+        "shutil.which", lambda name: None if name == "uv" and not has_uv else f"/bin/{name}"
+    )
+    monkeypatch.setattr(
+        "importlib.metadata.distributions", lambda **_: [own, qt, _Package("shiboken6"), *others]
     )
     monkeypatch.setattr(subprocess, "run", run)
     return ran
@@ -387,9 +389,9 @@ def _former_app(
     ("method", "has_pip", "has_uv", "start"),
     [
         ("pipx", True, True, [sys.executable, "-I", "-m", "pip", "uninstall"]),
-        ("pipx", False, True, ["uv", "pip", "uninstall", "--python", sys.executable]),
-        ("pipx", False, False, ["pipx", "runpip", "amberowl", "uninstall"]),
-        ("uv", False, True, ["uv", "pip", "uninstall", "--python", sys.executable]),
+        ("pipx", False, True, ["/bin/uv", "pip", "uninstall", "--no-config", "--python"]),
+        ("pipx", False, False, ["/bin/pipx", "runpip", "amberowl", "uninstall"]),
+        ("uv", False, True, ["/bin/uv", "pip", "uninstall", "--no-config", "--python"]),
     ],
 )
 def test_the_packages_of_the_former_app_are_removed(
@@ -407,7 +409,7 @@ def test_the_packages_of_the_former_app_are_removed(
     assert argv[-2:] == ["pyside6-essentials", "shiboken6"]
     said = capsys.readouterr()
     assert said.out == ""
-    assert "Removed the packages of the former app window" in said.err
+    assert "Removing the packages of the former app window" in said.err
 
 
 @pytest.mark.parametrize("method", ["pip", "binary"])
@@ -427,17 +429,39 @@ def test_packages_that_something_else_needs_stay(monkeypatch: pytest.MonkeyPatch
 
 def test_without_the_former_app_nothing_runs(monkeypatch: pytest.MonkeyPatch) -> None:
     ran = _former_app(monkeypatch, "pipx")
-    monkeypatch.setattr("importlib.util.find_spec", lambda _name: None)
+    monkeypatch.setattr("importlib.metadata.distributions", lambda **_: [_Package("amberowl")])
     fork_update.remove_app_window()
     assert ran == []
 
 
-def test_a_failed_removal_names_the_command(
+def test_a_failed_removal_names_the_command_and_is_not_tried_again(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    _former_app(monkeypatch, "uv", code=1, has_pip=False)
+    ran = _former_app(monkeypatch, "uv", code=1, has_pip=False)
     fork_update.remove_app_window()
-    assert "uv pip uninstall --python" in capsys.readouterr().err
+    fork_update.remove_app_window()
+    assert len(ran) == 1
+    assert capsys.readouterr().err.count("uv pip uninstall --no-config --python") == 1
+
+
+def test_a_program_in_the_working_directory_is_never_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ran = _former_app(monkeypatch, "pipx", has_pip=False)
+    monkeypatch.chdir(tmp_path)
+    for folder in (Path.cwd(), Path()):
+        monkeypatch.setattr("shutil.which", lambda name, folder=folder: str(folder / name))
+        fork_update.remove_app_window()
+    assert ran == []
+
+
+def test_tidying_up_never_keeps_amberowl_from_starting(monkeypatch: pytest.MonkeyPatch) -> None:
+    def broken(path: list[str]) -> Any:
+        raise RuntimeError(path)
+
+    _former_app(monkeypatch, "pipx")
+    monkeypatch.setattr("importlib.metadata.distributions", broken)
+    fork_update.remove_app_window()
 
 
 def test_upgrade_command_for_a_binary(monkeypatch: pytest.MonkeyPatch) -> None:

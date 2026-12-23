@@ -242,6 +242,8 @@ strix gui [-t <target>] [--port PORT] [--no-open] [options]
 
 Runs a scan and shows it in a local web page: scan state, target, model, cost, agents, findings, approvals, your own notes, report download, stop and quit. Every option above works here except `--non-interactive`. With a target or `--resume`, the scan starts at once. Without one, the page opens a start page first. The page needs a graphical web browser. If this computer has none, the command offers to install one (Linux with apt, dnf, pacman or zypper) and shows the exact command first. In a shell without a display, such as SSH, it prints the `ssh -L` command that brings the page to the browser of your own computer. Until a browser is there it works as with `--no-open`: the page is not opened, and an AWS sign-in shows a code to enter instead.
 
+The native window (`amberowl app`, 1.44 to 1.46) was removed in 1.47.0; `amberowl gui` replaces it. The first start after an update removes its Qt packages (pipx and uv installs).
+
 ### Start page
 
 The start page asks for:

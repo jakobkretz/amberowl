@@ -17,7 +17,6 @@ strix (console script) -> interface/main.py: main
   argv[1] == "auth"        -> auth_cli.py: run_auth
   argv[1] == "completions" -> completions.py: run_completions
   argv[1] == "gui"         -> web/cli.py: parse_gui_options (the rest is a scan line)
-  argv[1] == "app"         -> web/cli.py: parse_gui_options(window=True), then the gui path below with a window
   otherwise                -> cli_args.parse_arguments
        -> scan_setup.prepare_run (targets, scope, workspace)
        -> preflight_model_connection / preflight_request (scan_setup.py)
@@ -35,8 +34,6 @@ strix (console script) -> interface/main.py: main
                           -> web/connection.py, web/model_check.py, web/bedrock_models.py (model test and Bedrock model list in a child process)
                        -> web/static/: index.html, app.js, app.css, icon.png
                           (built by `make viewer` from viewer/frontend/gui/)
-                          with the port and token through a pipe, restarts it once with software drawing
-                          when it cannot draw, and prints the browser link if it ends
 ```
 
 ## Key Modules
@@ -58,7 +55,7 @@ strix (console script) -> interface/main.py: main
 | `tui/live_view.py`, `tui/history.py`, `tui/approval_history.py` | Live agent view, history and approval records | `TuiLiveView` |
 | `report_cli.py` | `strix report` (html, pdf, docx) | `run_report`, `_export`, `_resolve` |
 | `viewer/cli.py`, `viewer/server.py` | `strix view`: local web viewer (no sign-in; PDF download of finished runs) | `run_view`, `bundle_dir`, `run_list_entry` |
-| `web/cli.py` | Options of `strix gui` (`--port`, `--no-open`) and `strix app` (`--port`, with `window=True`); the other argv is a scan line | `GuiOptions`, `parse_gui_options` |
+| `web/cli.py` | Options of `strix gui` (`--port`, `--no-open`); the other argv is a scan line | `GuiOptions`, `parse_gui_options` |
 | `web/runtime.py` | Keeps the scan running until quit; prints the link, opens the browser, stops the scan; closing a scan hands the port to the next process | `WebRuntime`, `close_run`, `run_web_gui` |
 | `web/next_scan.py` | New scan: after a scan is closed, the first process keeps the port and starts a fresh `strix gui --worker` process per following scan; token, environment, listener and the chosen folder go through its standard input, and the child starts in the home folder and changes to that folder once it runs; its end-of-file stops the scan | `NextScan`, `Worker`, `serve_next_scans`, `_run_worker`, `_share`, `_take` |
 | `web/server.py` | Loopback HTTP and WebSocket server; token check, Host and Origin checks, security headers, tab limit; a tab may name an earlier scan (`run` after the token) and gets a `PastTab`; `/report/<ticket>` serves the latest export | `WebServer`, `bind_loopback`, `MAX_TABS`, `_report`, `_serve_tab`, `_authorize` |
