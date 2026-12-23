@@ -230,7 +230,7 @@ def test_proxy_tools_can_be_turned_off() -> None:
         assert not proxy & {t.name for t in off.tools}
         assert isinstance(on.instructions, str)
         assert isinstance(off.instructions, str)
-        sections = ("PROXY & INTERCEPTION", "CAIDO PROXY ERROR PAGES", "- HTTP EVIDENCE")
+        sections = ("PROXY & INTERCEPTION", "PROXY ERROR ANSWERS", "- HTTP EVIDENCE")
         assert all(section in on.instructions for section in sections)
         assert not any(section in off.instructions for section in sections)
         assert "PROGRAMMING:" in off.instructions

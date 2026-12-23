@@ -202,7 +202,7 @@ func TestToolDispatchCoversKnownTools(t *testing.T) {
 		},
 		{
 			"list_requests",
-			tool("list_requests", map[string]any{"httpql_filter": "host:example.com"}, nil, "completed"),
+			tool("list_requests", map[string]any{"search": "host=example.com"}, nil, "completed"),
 			[]string{"host:example.com"},
 		},
 		{

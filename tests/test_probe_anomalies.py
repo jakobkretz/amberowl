@@ -402,9 +402,9 @@ def _tool_ctx(**context: Any) -> ToolContext[Any]:
 async def test_tool_records_confirmed_anomalies_only(
     stores: Path, shop: ShopTransport, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(pa_tools, "CaidoTransport", lambda _client: shop)
+    monkeypatch.setattr(pa_tools, "ProxyTransport", lambda _client: shop)
     raw = await pa_tools.probe_anomalies.on_invoke_tool(
-        _tool_ctx(caido_client=object()), json.dumps({"request_id": "search"})
+        _tool_ctx(proxy=object()), json.dumps({"request_id": "search"})
     )
     result = json.loads(cast("str", raw))
     assert result["success"] is True
@@ -419,10 +419,10 @@ async def test_tool_records_confirmed_anomalies_only(
     # Decoys add nothing to the ledger; coverage off adds nothing either.
     before = len(get_coverage_entries())
     await pa_tools.probe_anomalies.on_invoke_tool(
-        _tool_ctx(caido_client=object()), json.dumps({"request_id": "sort"})
+        _tool_ctx(proxy=object()), json.dumps({"request_id": "sort"})
     )
     raw = await pa_tools.probe_anomalies.on_invoke_tool(
-        _tool_ctx(caido_client=object(), coverage_tools=False),
+        _tool_ctx(proxy=object(), coverage_tools=False),
         json.dumps({"request_id": "search"}),
     )
     assert json.loads(cast("str", raw))["coverage_rows"] == []
@@ -451,7 +451,7 @@ def test_report_state_writes_anomalies(tmp_path: Path, monkeypatch: pytest.Monke
     assert saved[0]["request_id"] == "1"
 
 
-async def test_tool_without_caido() -> None:
+async def test_tool_without_a_proxy() -> None:
     raw = await pa_tools.probe_anomalies.on_invoke_tool(
         _tool_ctx(), json.dumps({"request_id": "1"})
     )
@@ -642,9 +642,9 @@ async def test_the_tool_warns_that_refused_probes_are_no_negative_result(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     transport = _BehindEdge(HttpResponse(403, _EDGE, "no"))
-    monkeypatch.setattr(pa_tools, "CaidoTransport", lambda _client: transport)
+    monkeypatch.setattr(pa_tools, "ProxyTransport", lambda _client: transport)
     raw = await pa_tools.probe_anomalies.on_invoke_tool(
-        _tool_ctx(caido_client=object()), json.dumps({"request_id": "1"})
+        _tool_ctx(proxy=object()), json.dumps({"request_id": "1"})
     )
     guidance = json.loads(cast("str", raw))["guidance"]
     assert "negative result" in guidance["refused_probes"]

@@ -9,9 +9,8 @@ deltas:
 
 1. Drop the SDK's ``entrypoint=["tail"]`` override; supply ``["tail", "-f",
    "/dev/null"]`` as ``command`` instead. This lets our image's
-   ``docker-entrypoint.sh`` actually run — without it, ``caido-cli`` never
-   starts inside the container and ``bootstrap_caido`` retries against a
-   dead port.
+   ``docker-entrypoint.sh`` actually run — without it, the recording
+   proxy never starts and nothing in the sandbox reaches the network.
 2. Append NET_ADMIN/NET_RAW to ``cap_add`` (required by ``nmap -sS`` and
    other raw-socket tools).
 3. Add ``host.docker.internal`` → host-gateway to ``extra_hosts`` so the
@@ -367,7 +366,7 @@ class StrixDockerSandboxClient(DockerSandboxClient):
         # supply ``tail -f /dev/null`` as ``command`` so the image's
         # ENTRYPOINT (``docker-entrypoint.sh``) runs setup, then ``exec
         # "$@"`` becomes ``exec tail -f /dev/null`` for the keep-alive.
-        # Without this, caido-cli + the in-container CA trust never get
+        # Without this, the proxy and the in-container CA trust never get
         # initialized.
         create_kwargs: dict[str, Any] = {
             "image": image,

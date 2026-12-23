@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from fnmatch import translate
 from pathlib import PurePosixPath
-from typing import TYPE_CHECKING, Literal, Self
+from typing import TYPE_CHECKING, Any, Literal, Self
 
 from strix.tools.proxy.backend import (
     Exchange,
@@ -35,16 +35,20 @@ from strix.tools.proxy.backend import (
     ResponseInfo,
 )
 from strix.tools.proxy.history_filter import compile_filter, register_functions
+from strix.tools.proxy.sitemap import Place, entry_details, entry_page
 
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from strix.tools.proxy.caido_api import SortBy, SortOrder
+    from strix.tools.proxy.backend import SitemapDepth, SortBy, SortOrder
+    from strix.tools.proxy.history_filter import SqlValue
 
 
 _BUSY_SECONDS = 10.0
 _MAX_ROWS = 1000
+_RAW_LIMIT = 64 * 1024
+_COUNT_SECONDS = 0.5
 # The two bodies come last: SQLite then finds the other columns without reading them.
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS exchanges (
@@ -213,11 +217,10 @@ class HistoryStore:
         condition = compile_filter(filter_ or "")
         where, values = [condition.sql], list(condition.values)
         if scope_id:
-            scope = self.get_scope(scope_id)
-            if scope is None:
-                raise ProxyError(f"There is no scope {scope_id}")
-            where.append("in_scope(host, path, ?, ?)")
-            values += [json.dumps(scope.allowlist), json.dumps(scope.denylist)]
+            in_scope, lists = self._scope_condition(scope_id)
+            where.append(in_scope)
+            values += lists
+        found_by, matching = " AND ".join(where), list(values)
         key = _SORT_KEYS[sort_by]
         direction, beyond = ("DESC", "<") if sort_order == "desc" else ("ASC", ">")
         if after:
@@ -239,12 +242,27 @@ class HistoryStore:
             has_previous=bool(after),
             start_cursor=rows[0].cursor if rows else None,
             end_cursor=rows[-1].cursor if rows else None,
+            total=self._count(found_by, matching) if len(found) > count or after else len(found),
         )
+
+    def _count(self, where: str, values: list[SqlValue]) -> int | None:
+        """How many entries match, or None when counting them takes too long."""
+        limit = time.monotonic() + _COUNT_SECONDS
+        self._db.set_progress_handler(lambda: time.monotonic() > limit, 1000)
+        try:
+            query = f"SELECT count(*) FROM exchanges WHERE {where}"  # noqa: S608  # nosec B608
+            return int(self._db.execute(query, values).fetchone()[0])
+        except sqlite3.OperationalError as exc:
+            if exc.sqlite_errorcode != sqlite3.SQLITE_INTERRUPT:
+                raise
+            return None
+        finally:
+            self._db.set_progress_handler(None, 0)
 
     def list_raw_requests(self, filter_: str, *, first: int) -> list[RawRequest]:
         condition = compile_filter(filter_)
         found = self._db.execute(
-            "SELECT id, host, port, is_tls, request_raw FROM exchanges "  # noqa: S608  # nosec B608
+            f"SELECT id, host, port, is_tls, substr(request_raw, 1, {_RAW_LIMIT}) FROM exchanges "  # noqa: S608  # nosec B608
             f"WHERE {condition.sql} ORDER BY created_at DESC, id DESC LIMIT ?",
             [*condition.values, max(1, min(first, _MAX_ROWS))],
         )
@@ -256,13 +274,13 @@ class HistoryStore:
     def get_exchange(self, request_id: str) -> Exchange | None:
         number = _number(request_id)
         found = self._db.execute(
-            f"SELECT {_INFO}, request_raw, response_raw FROM exchanges WHERE id = ?",  # noqa: S608  # nosec B608
+            f"SELECT {_INFO}, request_raw, response_raw, error FROM exchanges WHERE id = ?",  # noqa: S608  # nosec B608
             (number,),
         ).fetchone()
         if found is None:
             return None
-        *info, request_raw, response_raw = found
-        return Exchange(_request(info), request_raw, response_raw)
+        *info, request_raw, response_raw, note = found
+        return Exchange(_request(info), request_raw, response_raw, note)
 
     def existing_ids(self, request_ids: list[str]) -> set[str]:
         return {
@@ -273,7 +291,55 @@ class HistoryStore:
             ).fetchone()
         }
 
+    # --- sitemap ---
+
+    def sitemap(
+        self,
+        *,
+        scope_id: str | None = None,
+        parent_id: str | None = None,
+        depth: SitemapDepth = "DIRECT",
+        page: int = 1,
+    ) -> dict[str, Any]:
+        place = Place.parse(parent_id) if parent_id else None
+        return entry_page(
+            self._endpoints(place, scope_id), place, everything=depth == "ALL", page=page
+        )
+
+    def sitemap_entry(self, entry_id: str) -> dict[str, Any]:
+        place = Place.parse(entry_id)
+        where, values = place.condition()
+        newest = self._db.execute(
+            "SELECT id, method, path, query, status, response_length, "  # noqa: S608  # nosec B608
+            f"substr(request_raw, 1, {_RAW_LIMIT}) FROM exchanges "
+            f"WHERE protocol != 'websocket' AND {where} ORDER BY id DESC LIMIT 200",
+            values,
+        ).fetchall()
+        if not newest:
+            raise ProxyError(f"There is no sitemap entry {entry_id}")
+        return entry_details(place, self._endpoints(place, None), newest)
+
+    def _endpoints(self, place: Place | None, scope_id: str | None) -> list[Any]:
+        where, values = place.condition() if place else ("1", [])
+        if scope_id:
+            condition, more = self._scope_condition(scope_id)
+            where, values = f"{where} AND {condition}", [*values, *more]
+        return self._db.execute(
+            "SELECT host, port, is_tls, method, path, count(*), max(id), "  # noqa: S608  # nosec B608
+            "group_concat(DISTINCT status) FROM exchanges "
+            f"WHERE protocol != 'websocket' AND method != '' AND {where} "
+            "GROUP BY host, port, is_tls, method, path ORDER BY host, port, path, method",
+            values,
+        ).fetchall()
+
     # --- scopes ---
+
+    def _scope_condition(self, scope_id: str) -> tuple[str, list[SqlValue]]:
+        scope = self.get_scope(scope_id)
+        if scope is None:
+            raise ProxyError(f"There is no scope {scope_id}")
+        lists = [json.dumps(scope.allowlist), json.dumps(scope.denylist)]
+        return "in_scope(host, path, ?, ?)", [*lists]
 
     def list_scopes(self) -> list[HistoryScope]:
         found = self._db.execute("SELECT id, name, allowlist, denylist FROM scopes ORDER BY id")
@@ -366,9 +432,7 @@ def _time(seconds: object) -> datetime:
 
 def _scope(row: tuple[int, str, str, str]) -> HistoryScope:
     number, name, allowlist, denylist = row
-    return HistoryScope(
-        str(number), name, json.loads(allowlist), json.loads(denylist), indexed=True
-    )
+    return HistoryScope(str(number), name, json.loads(allowlist), json.loads(denylist))
 
 
 def _cursor(sort_by: SortBy, key: object, number: object) -> str:

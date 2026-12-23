@@ -67,6 +67,10 @@ def test_nft_rules_drop_by_default_and_refuse_private_answers_first(policy: Scop
     assert rules.index("ip daddr @private4 jump refuse") < rules.index("ip daddr @allow4 accept")
     # Static scope comes before the private refusal, so explicit internal targets work.
     assert rules.index("ip daddr @static4 accept") < rules.index("ip daddr @private4 jump refuse")
+    # A sign-in host named by the user may be in the company's own network.
+    assert rules.index("ip daddr @pstatic4 tcp") < rules.index("ip daddr @private4 jump refuse")
+    assert rules.index("ip6 daddr @pstatic6 tcp") < rules.index("ip6 daddr @private6 jump refuse")
+    assert rules.index("ip daddr @private4 jump refuse") < rules.index("ip daddr @passage4 tcp")
     assert "ct state new limit rate 30/second" in rules
     assert rules.rstrip().endswith("}")
 
