@@ -199,7 +199,8 @@ async def test_the_list_of_scans_stays_open_when_the_first_state_arrives_late(
     await view.goto(gui.runtime.web.url)
     await view.get_by_role("button", name="Scans", exact=True).click()
     clicked.set()
-    await expect(view.get_by_label("Findings", exact=True)).to_be_visible(timeout=WAIT)
+    # This text is only there once the state has arrived.
+    await expect(view.get_by_text("Scan running", exact=True)).to_be_visible(timeout=WAIT)
     await expect(view.get_by_role("dialog").get_by_role("button", name="shop")).to_be_visible()
 
 
