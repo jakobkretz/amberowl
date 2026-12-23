@@ -21,6 +21,7 @@ conflict; this module reuses its environment and version helpers.
 from __future__ import annotations
 
 import hashlib
+import importlib.metadata
 import importlib.util
 import json
 import logging
@@ -64,6 +65,7 @@ _CACHE_PATH = Path.home() / ".strix" / "fork-update-check.json"
 _MAIN_BRANCH = "main"
 _SUFFIX_RE = re.compile(r"^[\w.-]*$")
 _GIT_INFO_TIMEOUT_SECONDS = 10
+_UNINSTALL_TIMEOUT_SECONDS = 120
 
 _cache_lock = threading.Lock()
 
@@ -217,34 +219,60 @@ def _pipx_install(*args: str) -> list[str]:
     return ["pipx", "install", *args, *([f"--suffix={suffix}"] if suffix else []), "--force"]
 
 
-def _has_app() -> bool:
-    """Whether the window of ``amberowl app`` is installed too. A reinstall has to keep it."""
-    return importlib.util.find_spec("PySide6") is not None
-
-
 def _as_typed(argv: list[str]) -> str:
     """A command for the shell of this computer. cmd.exe does not know single quotes."""
     return subprocess.list2cmdline(argv) if sys.platform == "win32" else shlex.join(argv)
 
 
-def _source(*, with_app: bool) -> str:
-    source = f"git+{FORK_GIT_URL}"
-    return f"{PACKAGE}[app] @ {source}" if with_app else source
+def _needed_by_others(packages: tuple[str, ...]) -> bool:
+    for package in importlib.metadata.distributions():
+        name = re.sub(r"[-_.]+", "-", package.metadata["Name"] or "").lower()
+        if name in {PACKAGE, FORMER_PACKAGE, *packages}:
+            continue
+        for needed in package.requires or ():
+            if re.sub(r"[-_.]+", "-", needed).lower().startswith(("pyside6", "shiboken6")):
+                return True
+    return False
 
 
-def app_install_command() -> str:
-    """How to add the window to this installation, or to install amberowl with it."""
-    root = None if is_binary_install() else checkout_root()
-    if root is not None:
-        return _reinstall_command(root, with_app=True)
-    if is_binary_install():
-        return _as_typed(["pipx", "install", _source(with_app=True)])
-    return _as_typed(_package_upgrade_argv(with_app=True))
+def remove_app_window() -> None:
+    """Remove what the window of ``amberowl app`` (1.44 to 1.46) needed.
+
+    pipx installs an update over the old packages and leaves these behind. Only for an
+    environment made for amberowl: in any other one they can belong to something else.
+    """
+    method = get_install_method()
+    if method not in ("pipx", "uv") or importlib.util.find_spec("PySide6") is None:
+        return
+    packages = ("pyside6-essentials", "shiboken6")
+    if _needed_by_others(packages):
+        return
+    if method == "pipx":
+        # -I: never import from the working directory, which may be the code under test.
+        argv = [sys.executable, "-I", "-m", "pip", "uninstall", "--yes", *packages]
+    else:
+        argv = ["uv", "pip", "uninstall", "--python", sys.executable, *packages]
+    # Not stdout, which can be read by another program.
+    console = Console(stderr=True, soft_wrap=True, highlight=False)
+    try:
+        done = subprocess.run(  # noqa: S603  # nosec B603
+            argv, capture_output=True, check=False, timeout=_UNINSTALL_TIMEOUT_SECONDS
+        )
+        removed = done.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        removed = False
+    if removed:
+        console.print("[dim]Removed the packages of the former app window.[/]")
+    else:
+        console.print(
+            "[dim]The packages of the former app window are no longer needed. "
+            f"Remove them with:[/] [#60a5fa]{escape(_as_typed(argv))}[/]"
+        )
 
 
-def _package_upgrade_argv(*, with_app: bool | None = None) -> list[str]:
+def _package_upgrade_argv() -> list[str]:
     """Reinstall this fork from its repository with the tool that installed it."""
-    source = _source(with_app=_has_app() if with_app is None else with_app)
+    source = f"git+{FORK_GIT_URL}"
     method = get_install_method()
     if method == "pipx":
         return _pipx_install(source)
@@ -264,14 +292,13 @@ def get_upgrade_command() -> str:
     return _as_typed(_package_upgrade_argv())
 
 
-def _reinstall_command(root: Path, *, with_app: bool | None = None) -> str:
+def _reinstall_command(root: Path) -> str:
     method = get_install_method()
-    folder = f"{root}[app]" if (_has_app() if with_app is None else with_app) else str(root)
     if method == "pipx":
-        return _as_typed(_pipx_install("--editable", folder))
+        return _as_typed(_pipx_install("--editable", str(root)))
     if method == "uv":
-        return _as_typed(["uv", "tool", "install", "--editable", folder, "--force"])
-    return _as_typed([sys.executable, "-m", "pip", "install", "--editable", folder])
+        return _as_typed(["uv", "tool", "install", "--editable", str(root), "--force"])
+    return _as_typed([sys.executable, "-m", "pip", "install", "--editable", str(root)])
 
 
 def notify_update(console: Console) -> None:
