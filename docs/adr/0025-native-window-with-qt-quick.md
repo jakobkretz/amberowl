@@ -42,5 +42,5 @@ amberowl has a web GUI and should also have a real app on macOS, Linux, Windows 
 - On Linux, some system libraries may be missing. `amberowl doctor` opens the window as a test and names them.
 
 ### Risks
-- A `Text` element of Qt reads markup by default and could load an image named by the target. Only `PlainText.qml` may use it, a test checks this, and the network access of the window refuses every request.
+- A `Text` element of Qt reads markup by default and could load an image named by the target. Only `PlainText.qml` may use it, a test checks this, and Qt gets a proxy that cannot exist, so nothing leaves the computer even then.
 - The token must not reach other programs of the computer. It goes through the pipe to the window process, not through its arguments or environment.

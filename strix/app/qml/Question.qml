@@ -22,7 +22,7 @@ Popup {
         RowLayout {
             Layout.alignment: Qt.AlignRight
             spacing: 8
-            AmberButton { id: no; text: "Cancel"; onClicked: popup.close() }
+            AmberButton { id: no; objectName: "cancel"; text: "Cancel"; onClicked: popup.close() }
             AmberButton { objectName: "agree"; text: popup.yes; danger: true; onClicked: { popup.close(); popup.agreed(); } }
         }
     }

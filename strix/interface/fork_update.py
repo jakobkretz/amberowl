@@ -222,6 +222,11 @@ def _has_app() -> bool:
     return importlib.util.find_spec("PySide6") is not None
 
 
+def _as_typed(argv: list[str]) -> str:
+    """A command for the shell of this computer. cmd.exe does not know single quotes."""
+    return subprocess.list2cmdline(argv) if sys.platform == "win32" else shlex.join(argv)
+
+
 def _source(*, with_app: bool) -> str:
     source = f"git+{FORK_GIT_URL}"
     return f"{PACKAGE}[app] @ {source}" if with_app else source
@@ -233,8 +238,8 @@ def app_install_command() -> str:
     if root is not None:
         return _reinstall_command(root, with_app=True)
     if is_binary_install():
-        return shlex.join(["pipx", "install", _source(with_app=True)])
-    return shlex.join(_package_upgrade_argv(with_app=True))
+        return _as_typed(["pipx", "install", _source(with_app=True)])
+    return _as_typed(_package_upgrade_argv(with_app=True))
 
 
 def _package_upgrade_argv(*, with_app: bool | None = None) -> list[str]:
@@ -256,17 +261,17 @@ def get_upgrade_command() -> str:
     root = checkout_root()
     if root is not None:
         return f'git -C "{root}" pull --ff-only'
-    return shlex.join(_package_upgrade_argv())
+    return _as_typed(_package_upgrade_argv())
 
 
 def _reinstall_command(root: Path, *, with_app: bool | None = None) -> str:
     method = get_install_method()
     folder = f"{root}[app]" if (_has_app() if with_app is None else with_app) else str(root)
     if method == "pipx":
-        return shlex.join(_pipx_install("--editable", folder))
+        return _as_typed(_pipx_install("--editable", folder))
     if method == "uv":
-        return shlex.join(["uv", "tool", "install", "--editable", folder, "--force"])
-    return shlex.join([sys.executable, "-m", "pip", "install", "--editable", folder])
+        return _as_typed(["uv", "tool", "install", "--editable", folder, "--force"])
+    return _as_typed([sys.executable, "-m", "pip", "install", "--editable", folder])
 
 
 def notify_update(console: Console) -> None:

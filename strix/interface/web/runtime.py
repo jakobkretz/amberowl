@@ -47,8 +47,6 @@ class WebRuntime(ScanSession):
     ) -> None:
         super().__init__(args)
         self._window = window
-        # The window of the first process also shows the scans of the ones that follow it.
-        self._in_window = window is not None or (worker is not None and worker.start.in_window)
         self.setup = (
             ScanSetup(self, opens_browser=open_browser) if self.controller.setup_mode else None
         )
@@ -97,7 +95,6 @@ class WebRuntime(ScanSession):
             self._environment,
             {name: getattr(self.args, name, None) for name in KEPT_OPTIONS},
             current_folder(),
-            in_window=self._in_window,
         )
         self._quit_requested.set()
 
@@ -108,15 +105,18 @@ class WebRuntime(ScanSession):
             self.following = None
 
     @property
-    def _place(self) -> str:
-        return "window" if self._in_window else "web GUI"
+    def _in_window(self) -> bool:
+        """Whether the native window shows this scan. The first process has it for all scans."""
+        if self._window is not None:
+            return not self._window.failed
+        return self._worker is not None and self._worker.start.in_window
 
     def capture_approval(self, event: dict[str, Any]) -> None:
         super().capture_approval(event)
         if event["type"] == "requested":
             summary = sanitize_terminal_text(event.get("summary", ""))
             self._console.print(
-                f"Approval needed in the {self._place}: {summary[:200]}",
+                f"Approval needed{'' if self._in_window else ' in the web GUI'}: {summary[:200]}",
                 markup=False,
                 highlight=False,
             )
@@ -126,8 +126,8 @@ class WebRuntime(ScanSession):
         lost = self.sign_in.snapshot() is not None
         if lost and not self._sign_in_announced:
             self._console.print(
-                "The scan is paused until you sign in to the model provider again: "
-                + ("see the window" if self._in_window and self._open_browser else self.web.url),
+                "The scan is paused until you sign in to the model provider again"
+                + ("." if self._in_window else f": {self.web.url}"),
                 markup=False,
                 highlight=False,
                 soft_wrap=True,
@@ -136,7 +136,12 @@ class WebRuntime(ScanSession):
         return changed
 
     def _announce(self) -> None:
-        if self._in_window and self._open_browser:
+        if self._in_window:
+            if not self._open_browser:
+                self._console.print("\nWhat the window does not show yet is at:")
+                self._console.print(
+                    f"  {self.web.url}", markup=False, highlight=False, soft_wrap=True
+                )
             if self._worker is None:
                 self._console.print(
                     "\nKeep this terminal open. Close the window or press Ctrl-C to stop the "

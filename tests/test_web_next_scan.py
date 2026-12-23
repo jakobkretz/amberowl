@@ -120,6 +120,8 @@ WINDOW = """
 import json, pathlib, sys, time
 folder = pathlib.Path(sys.argv[1])
 start = json.loads(sys.stdin.readline())
+link = f"http://127.0.0.1:{start['port']}/#token={start['token']}"
+(folder / "link").write_text(link)
 print("ready", flush=True)
 while not (folder / f"close {start['token']}").exists():
     time.sleep(0.05)
@@ -146,7 +148,7 @@ program.start_background_check = lambda: None
 program.notify_update = lambda _console: None
 next_scan._command = lambda: [sys.executable, __file__, "gui", "--worker"]
 program._require_app = lambda: None
-program._can_open_browser = lambda _listener: False
+program._can_open_browser = lambda _listener: "app" in sys.argv
 app_window.window_command = lambda: [sys.executable, "-c", WINDOW, os.getcwd()]
 print("process", os.getpid(), file=sys.stderr, flush=True)
 program.main()
@@ -166,6 +168,7 @@ program.main()
 
 class _Program:
     def __init__(self, folder: Path, *, in_window: bool) -> None:
+        self._in_window = in_window
         start = ["app"] if in_window else ["gui", "--no-open"]
         script = folder / "program.py"
         script.write_text(textwrap.dedent(_PROGRAM).replace("program.main()", _MAIN))
@@ -190,6 +193,15 @@ class _Program:
                 stderr=log,
                 start_new_session=True,
             )
+
+    async def link(self) -> str:
+        if not self._in_window:
+            return "http://127.0.0.1" + await self.line("http://127.0.0.1")
+        await self.line("Keep this terminal open. Close the window")
+        async with asyncio.timeout(10):
+            while not (link := self.log.parent / "link").exists():
+                await asyncio.sleep(0.05)
+        return link.read_text()
 
     async def line(self, start: str, count: int = 1) -> str:
         """The rest of the ``count``-th line that starts like this."""
@@ -249,8 +261,7 @@ async def test_scans_follow_each_other_behind_one_link(tmp_path: Path, ending: s
     program = _Program(tmp_path, in_window=ending == "window")
     try:
         first = int(await program.line("process "))
-        url = await program.line("http://127.0.0.1", 1)
-        url = f"http://127.0.0.1{url}"
+        url = await program.link()
         async with aiohttp.ClientSession() as http:
             tab = await _connect(http, url)
             chosen = {"path": str(tmp_path), "new_folder": "customer"}
@@ -306,6 +317,7 @@ async def test_scans_follow_each_other_behind_one_link(tmp_path: Path, ending: s
         log = program.log.read_text()
         assert "Traceback" not in log
         assert SECRET not in log
+        assert (url.partition("#token=")[2] in log) == (ending != "window")
         with socket.socket() as probe:
             assert probe.connect_ex(("127.0.0.1", int(url.split(":")[2].split("/")[0]))) != 0
     finally:

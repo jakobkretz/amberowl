@@ -7,4 +7,6 @@ Text {
     color: Theme.text
     font.pixelSize: 15
     lineHeight: 1.18
+    Accessible.role: Accessible.StaticText
+    Accessible.name: text
 }

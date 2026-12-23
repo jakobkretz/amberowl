@@ -6,7 +6,6 @@ import asyncio
 import contextlib
 import json
 import logging
-import time
 from typing import TYPE_CHECKING, Any, cast
 
 import aiohttp
@@ -21,12 +20,13 @@ logger = logging.getLogger(__name__)
 PROTOCOL_VERSION = 3
 MAX_FRAME_BYTES = 8 * 1024 * 1024
 
+CLOSE_ENDED = 1001
 CLOSE_UNAUTHORIZED = 4401
 CLOSE_NEXT_SCAN = 4410
 CLOSE_TOO_MANY_TABS = 4429
 
-# So that a click meant for the last card never answers the one that takes its place.
-DECIDE_DELAY = 0.7
+# Notices a scan that hangs or is stopped, although the connection stays open.
+_HEARTBEAT = 30
 _FIRST_RETRY = 0.3
 _LAST_RETRY = 5.0
 _COLLECTIONS = ("agents", "vulnerabilities")
@@ -51,7 +51,7 @@ class Link:
         self._socket: aiohttp.ClientWebSocketResponse | None = None
         self._next_request = 1
         self._answers: dict[str, asyncio.Future[Any]] = {}
-        self._hold_until = 0.0
+        self._welcome = False
         self.connection = "connecting"
         self.problem = ""
         self.state: dict[str, Any] | None = None
@@ -65,11 +65,12 @@ class Link:
         async with aiohttp.ClientSession(trust_env=False) as session:
             while self.connection != "refused":
                 code: int | None = None
+                self._welcome = False
                 try:
                     code = await self._stay_connected(session)
                 except (aiohttp.ClientError, OSError, ValueError):
                     logger.debug("no connection to the scan", exc_info=True)
-                if self._socket is not None:
+                if self._welcome:
                     delay = _FIRST_RETRY
                 self._disconnected(code)
                 await asyncio.sleep(delay)
@@ -77,7 +78,10 @@ class Link:
 
     async def _stay_connected(self, session: aiohttp.ClientSession) -> int | None:
         async with session.ws_connect(
-            f"{self._origin}/ws", origin=self._origin, max_msg_size=MAX_FRAME_BYTES
+            f"{self._origin}/ws",
+            origin=self._origin,
+            max_msg_size=MAX_FRAME_BYTES,
+            heartbeat=_HEARTBEAT,
         ) as socket:
             await socket.send_str(json.dumps({"token": self._token}))
             self._socket = socket
@@ -102,20 +106,22 @@ class Link:
             self.connection, self.state = "closing", None
             for items in self.items.values():
                 items.clear()
+        elif code == CLOSE_ENDED:
+            self.connection = "ended"
         elif code == CLOSE_UNAUTHORIZED:
             self.connection = "refused"
             self.problem = "The scan does not accept this window. Start amberowl again."
         elif code == CLOSE_TOO_MANY_TABS:
             self.connection = "retrying"
             self.problem = "Too many tabs show this scan. Close one, then this window connects."
-        elif self.connection not in ("connecting", "closing", "stopping"):
+        elif self.connection not in ("connecting", "closing", "stopping", "ended"):
             self.connection = "retrying"
         self._on_change()
 
     def _receive(self, message: dict[str, Any]) -> None:
         kind, payload = message["type"], message["payload"]
         if kind == "hello":
-            self.connection, self.problem = "open", ""
+            self.connection, self.problem, self._welcome = "open", "", True
         elif kind == "state":
             self._apply_state(payload["state"])
         elif kind.startswith("collection_"):
@@ -133,7 +139,6 @@ class Link:
         cards = [card_key(item) for item in state["pending_approvals"]]
         known: list[dict[str, Any]] = self.state["pending_approvals"] if self.state else []
         if cards != [card_key(item) for item in known]:
-            self.hold()
             self.answered &= {item["approval_id"] for item in state["pending_approvals"]}
         self.state = state
         if state.get("stopping"):
@@ -152,13 +157,6 @@ class Link:
                 items.pop(operation["id"], None)
             else:
                 items[operation["item"]["id"]] = operation["item"]
-
-    def hold(self) -> None:
-        """Another card takes the place of the current one, so its buttons have to wait."""
-        self._hold_until = time.monotonic() + DECIDE_DELAY
-
-    def may_decide(self) -> bool:
-        return time.monotonic() >= self._hold_until
 
     async def send(self, command: str, payload: dict[str, Any]) -> Any:
         if self._socket is None or self._socket.closed:
@@ -181,13 +179,15 @@ class Link:
         return await answer
 
     async def decide(self, approval_id: str, *, approved: bool, note: str = "") -> None:
-        """Answer the card on screen. Too early, or for a card that went away, does nothing."""
+        """Answer a card. Raises when the answer did not count, so that nobody believes it did."""
         waiting: list[dict[str, Any]] = self.state["pending_approvals"] if self.state else []
         approval = next((item for item in waiting if item["approval_id"] == approval_id), None)
-        if approval is None or approval_id in self.answered or not self.may_decide():
+        if approval_id in self.answered:
             return
+        if approval is None:
+            raise CommandError("The request is settled or has expired")
         if approved and approval["truncated"]:
-            return
+            raise CommandError("The action is not shown in full")
         self.answered.add(approval_id)
         self._on_change()
         payload = {"approval_id": approval_id, "approved": approved}

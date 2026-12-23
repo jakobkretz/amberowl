@@ -11,6 +11,8 @@ FocusScope {
     readonly property bool locked: !!card.answered || !app.mayDecide
     property bool seen: false
     property bool ownNote: false
+    // A question in front of the window keeps the focus.
+    property bool behind: false
 
     implicitHeight: content.implicitHeight + 28
 
@@ -27,13 +29,16 @@ FocusScope {
         ownNote = false;
         note.text = "";
         scroll.contentY = 0;
-        // Not on a button: a key meant for the last card must not answer this one.
-        box.forceActiveFocus();
+        // Not on a button: a key meant for the last card must not answer this one. The scope
+        // itself would give the focus back to the button that had it.
+        nobody.focus = true;
+        if (!box.behind) nobody.forceActiveFocus();
         Qt.callLater(look);
     }
     property string key: card.key || ""
     onKeyChanged: restart()
 
+    Item { id: nobody; focus: true }
     Rectangle {
         anchors.fill: parent
         radius: 12
@@ -106,6 +111,8 @@ FocusScope {
                 model: box.card.presets || []
                 AmberButton {
                     required property var modelData
+                    required property int index
+                    objectName: "preset" + index
                     y: 5
                     chip: true
                     topPadding: 8
@@ -116,13 +123,13 @@ FocusScope {
                     onClicked: box.app.decide(false, modelData.note)
                 }
             }
-            AmberButton { chip: true; topPadding: 8; bottomPadding: 8; text: "Own note…"; chosen: box.ownNote; onClicked: { box.ownNote = !box.ownNote; if (box.ownNote) note.forceActiveFocus(); } }
+            AmberButton { objectName: "ownNote"; chip: true; topPadding: 8; bottomPadding: 8; text: "Own note…"; chosen: box.ownNote; onClicked: { box.ownNote = !box.ownNote; if (box.ownNote) note.forceActiveFocus(); } }
         }
         RowLayout {
             visible: box.ownNote
             spacing: 8
-            AmberField { id: note; maximumLength: 500; placeholderText: "What should the agent do instead?"; Layout.fillWidth: true; onAccepted: send.click() }
-            AmberButton { id: send; text: "Block with note"; enabled: !box.locked && !!note.text.trim(); onClicked: box.app.decide(false, note.text.trim()) }
+            AmberField { id: note; objectName: "note"; maximumLength: 500; placeholderText: "What should the agent do instead?"; Layout.fillWidth: true; onAccepted: send.click() }
+            AmberButton { id: send; objectName: "sendNote"; text: "Block with note"; enabled: !box.locked && !!note.text.trim(); onClicked: box.app.decide(false, note.text.trim()) }
         }
     }
 }

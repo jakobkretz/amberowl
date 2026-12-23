@@ -22,7 +22,7 @@ from rich.console import Console
 from rich.prompt import Confirm
 
 from strix.config import load_settings
-from strix.interface.app_window import app_problem, window_loads, window_repair
+from strix.interface.app_window import app_problem, loading_problem, window_repair
 from strix.interface.branding import command
 from strix.interface.fork_update import former_install
 from strix.interface.update_check import restart_env
@@ -126,8 +126,8 @@ def browser_check() -> Check:
 
 def _app_check() -> Check:
     problem, fix = app_problem()
-    if not problem and not window_loads():
-        problem, fix = "installed, but it does not open", window_repair()
+    if not problem and (reason := loading_problem()):
+        problem, fix = f"installed, but it does not open: {reason}", window_repair()
     if problem:
         return Check("App window", ok=False, detail=problem, fix=f"Optional. {fix}", required=False)
     return Check("App window", ok=True, detail=f"opens with {command()} app", required=False)

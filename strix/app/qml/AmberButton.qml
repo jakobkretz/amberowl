@@ -22,8 +22,8 @@ Button {
     scale: down ? 0.98 : 1
     Accessible.name: text
     Accessible.description: tip
-    Keys.onReturnPressed: click()
-    Keys.onEnterPressed: click()
+    Keys.onReturnPressed: event => { if (!event.isAutoRepeat) click(); }
+    Keys.onEnterPressed: event => { if (!event.isAutoRepeat) click(); }
     Behavior on scale { NumberAnimation { duration: 120 } }
     HoverHandler { cursorShape: button.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor }
 
@@ -41,6 +41,7 @@ Button {
         PlainText {
             id: label
             text: button.text
+            Accessible.ignored: true
             font: button.font
             height: button.chip ? 20 : 24
             verticalAlignment: Text.AlignVCenter

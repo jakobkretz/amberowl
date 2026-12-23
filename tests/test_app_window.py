@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import socket
@@ -17,13 +18,16 @@ pytest.importorskip("PySide6", reason="the app extra is not installed")
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
 os.environ["QT_QUICK_BACKEND"] = "software"
 
-from PySide6.QtCore import QObject, QPoint, Qt, QUrl
-from PySide6.QtNetwork import QNetworkReply, QNetworkRequest
+from PySide6.QtCore import QCoreApplication, QEvent, QObject, QPoint, Qt, QUrl
+from PySide6.QtGui import QAccessible
+from PySide6.QtNetwork import QNetworkProxy
+from PySide6.QtQml import QQmlComponent
 from PySide6.QtTest import QTest
 
 from strix.app import window as window_module
-from strix.app.link import Link
+from strix.app.link import CommandError, Link
 from strix.app.view import snapshot
+from strix.app.wording import wording_for
 
 
 if TYPE_CHECKING:
@@ -92,10 +96,15 @@ class _Desk:
             **state,
         }
         self.bridge._show(snapshot(self.link))
+        if self.bridge._hold_until > time.monotonic():
+            # Until wait_for_buttons, however slow this computer is.
+            self.bridge._hold_until = time.monotonic() + 60
         QTest.qWait(50)
 
     def wait_for_buttons(self) -> None:
-        self.until(lambda: self.bridge.mayDecide)
+        self.bridge._hold_until = 0
+        self.bridge.tick.emit()
+        self.until(lambda: self.find("block").property("enabled"))
         QTest.qWait(50)
 
     def until(self, condition: Callable[[], object]) -> None:
@@ -104,13 +113,23 @@ class _Desk:
             assert time.monotonic() < end, "nothing happened"
             QTest.qWait(10)
 
+    def child(self, name: str) -> Any:
+        """Rows of a list are not children in the sense of findChild."""
+        waiting = [self.window.contentItem()]
+        while waiting:
+            item = waiting.pop()
+            if item.objectName() == name:
+                return item
+            waiting.extend(item.childItems())
+        raise AssertionError(name)
+
     def find(self, name: str) -> Any:
         found = self.window.findChild(QObject, name)
         assert found is not None, name
         return found
 
     def click(self, name: str) -> None:
-        item = self.find(name)
+        item = self.window.findChild(QObject, name) or self.child(name)
         center = item.mapToScene(item.boundingRect().center())
         QTest.mouseClick(
             self.window, Qt.MouseButton.LeftButton, pos=QPoint(int(center.x()), int(center.y()))
@@ -173,6 +192,102 @@ def test_a_click_meant_for_one_card_does_not_answer_the_next(desk: _Desk) -> Non
     assert desk.decisions == []
 
 
+@pytest.mark.parametrize("button", ["allow", "block"])
+@pytest.mark.parametrize("key", [Qt.Key.Key_Return, Qt.Key.Key_Space, Qt.Key.Key_Enter])
+def test_the_key_for_one_card_does_not_answer_the_next(
+    desk: _Desk, button: str, key: Qt.Key
+) -> None:
+    desk.show(_approval())
+    desk.wait_for_buttons()
+    desk.find(button).forceActiveFocus(Qt.FocusReason.TabFocusReason)
+    QTest.keyClick(desk.window, key)
+    assert len(desk.decisions) == 1
+    desk.show(_approval("a2"))
+    desk.wait_for_buttons()
+    QTest.keyClick(desk.window, key)
+    QTest.qWait(20)
+    assert len(desk.decisions) == 1
+
+
+def test_every_suggestion_blocks_with_its_note(desk: _Desk) -> None:
+    presets = wording_for("deletes_data").presets
+    desk.show(_approval())
+    desk.wait_for_buttons()
+    for place, preset in enumerate(presets):
+        desk.click(f"preset{place}")
+        assert desk.decisions.pop() == (False, preset.note)
+    desk.click("ownNote")
+    desk.find("note").setProperty("text", "  Use order 7  ")
+    QTest.qWait(20)
+    desk.click("sendNote")
+    assert desk.decisions == [(False, "Use order 7")]
+
+
+def test_a_refused_answer_comes_back_to_its_card(
+    desk: _Desk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def refuse(*_: Any, **__: Any) -> None:
+        raise CommandError("Not now")
+
+    monkeypatch.undo()
+    monkeypatch.setattr(desk.bridge._link, "run", asyncio.Event().wait)
+    monkeypatch.setattr(desk.bridge._link, "decide", refuse)
+    desk.bridge.connect_to_scan()
+    desk.show(_approval())
+    desk.wait_for_buttons()
+    desk.click("block")
+    desk.until(lambda: desk.bridge.cardProblem == "Not now")
+    desk.wait_for_buttons()
+
+
+def test_a_request_behind_the_card_does_not_lock_it(desk: _Desk) -> None:
+    desk.show(_approval())
+    desk.wait_for_buttons()
+    desk.show(_approval(), _approval("a2"))
+    desk.click("block")
+    assert desk.decisions == [(False, "")]
+
+
+def test_a_new_card_does_not_take_the_focus_from_a_question(desk: _Desk) -> None:
+    desk.click("quit")
+    QTest.qWait(300)
+    desk.show(_approval())
+    desk.wait_for_buttons()
+    QTest.keyClick(desk.window, Qt.Key.Key_Escape)
+    QTest.qWait(300)
+    QTest.keyClick(desk.window, Qt.Key.Key_Return)
+    assert desk.decisions == []
+    assert not desk.find("agree").property("visible")
+
+
+def test_a_lost_answer_is_shown_after_its_card_is_gone(desk: _Desk) -> None:
+    desk.show(_approval())
+    desk.bridge._show_problem("a1", "It has expired")
+    assert desk.bridge.cardProblem == "It has expired"
+    assert desk.bridge.lostAnswer == ""
+    desk.show()
+    shown = desk.find("lostAnswer")
+    assert shown.property("visible")
+    assert "It has expired" in shown.property("text")
+    desk.show(_approval("a2"))
+    desk.wait_for_buttons()
+    desk.click("block")
+    assert desk.bridge.lostAnswer == ""
+
+
+def test_a_screen_reader_gets_the_action(desk: _Desk) -> None:
+    desk.show(_approval())
+
+    def names(item: Any) -> Iterator[str]:
+        yield item.text(QAccessible.Text.Name)
+        for place in range(item.childCount()):
+            yield from names(item.child(place))
+
+    read = " ".join(names(QAccessible.queryAccessibleInterface(desk.window)))
+    for part in ("Order tester", "wants to delete data", "DELETE /orders/1", "Deletes an order"):
+        assert part in read
+
+
 def test_no_key_answers_a_card_that_just_appeared(desk: _Desk) -> None:
     desk.show(_approval())
     desk.wait_for_buttons()
@@ -221,20 +336,55 @@ def test_closing_asks_first_while_a_scan_runs(desk: _Desk) -> None:
     assert desk.exits == [0]
 
 
+@pytest.mark.parametrize("answer", ["cancel", Qt.Key.Key_Escape, Qt.Key.Key_Return])
+def test_the_question_is_not_answered_by_accident(desk: _Desk, answer: Any) -> None:
+    desk.click("quit")
+    QTest.qWait(300)
+    if isinstance(answer, str):
+        desk.click(answer)
+    else:
+        QTest.keyClick(desk.window, answer)
+    QTest.qWait(300)
+    assert desk.exits == []
+    assert not desk.find("agree").property("visible")
+
+
+def test_quitting_the_program_asks_too(desk: _Desk) -> None:
+    # Cmd-Q on a Mac.
+    quitting = QEvent(QEvent.Type.Quit)
+    QCoreApplication.sendEvent(QCoreApplication.instance(), quitting)
+    QTest.qWait(300)
+    assert not quitting.isAccepted()
+    assert desk.find("agree").property("visible")
+    assert desk.window.isVisible()
+
+
 def test_closing_after_the_scan_does_not_ask(desk: _Desk) -> None:
     desk.show(scan_state="completed")
     desk.window.close()
     assert desk.exits == [0]
 
 
-def test_the_window_can_load_nothing_from_the_network(desk: _Desk) -> None:
+def test_nothing_the_window_loads_leaves_the_computer(desk: _Desk) -> None:
+    component = QQmlComponent(desk.engine)
+    # An address for documentation, which nobody has.
+    source = b'import QtQuick; Image { source: "http://192.0.2.1/a.png" }'
+    component.setData(source, QUrl("file:///a.qml"))
+    item = component.create()
+    assert item is not None, component.errorString()
+    # At once. Without the proxy, it would wait for an answer.
+    desk.until(lambda: desk.warnings)
+    item.deleteLater()
+    assert QNetworkProxy.applicationProxy().port() == 0
+    desk.warnings.clear()
+
+
+def test_markup_of_a_target_loads_nothing(desk: _Desk) -> None:
     with socket.create_server(("127.0.0.1", 0)) as server:
         server.settimeout(0.2)
-        port = server.getsockname()[1]
-        manager = window_module._NoNetworkFactory().create(desk.bridge)
-        reply = manager.get(QNetworkRequest(QUrl(f"http://127.0.0.1:{port}/")))
+        image = f"<img src='http://127.0.0.1:{server.getsockname()[1]}/a.png'>"
+        desk.show(_approval(summary=image, reason=image, agent_name=image), error=image)
         QTest.qWait(200)
-        assert reply.error() != QNetworkReply.NetworkError.NoError
         with pytest.raises(TimeoutError):
             server.accept()
 

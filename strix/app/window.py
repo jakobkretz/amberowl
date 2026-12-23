@@ -24,13 +24,13 @@ from PySide6.QtCore import (
     Slot,
 )
 from PySide6.QtGui import QFont, QFontDatabase, QGuiApplication, QIcon, QImage, QPainter
-from PySide6.QtNetwork import QNetworkAccessManager, QNetworkRequest
-from PySide6.QtQml import QQmlApplicationEngine, QQmlNetworkAccessManagerFactory
+from PySide6.QtNetwork import QNetworkProxy
+from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickImageProvider
 from PySide6.QtSvg import QSvgRenderer
 
 from strix.app.icons import svg
-from strix.app.link import DECIDE_DELAY, Link
+from strix.app.link import Link
 from strix.app.view import snapshot, time_left
 
 
@@ -41,19 +41,9 @@ QML = Path(__file__).resolve().parent / "qml"
 ICON = Path(__file__).resolve().parents[1] / "interface" / "web" / "static" / "icon.png"
 # The process that runs the scan is gone, or it closes the window itself.
 EXIT_LEFT_ALONE = 3
+# So that a click meant for the last card never answers the one that takes its place.
+DECIDE_DELAY = 0.7
 _REDRAW_EVERY = 0.03
-
-
-class _NoNetwork(QNetworkAccessManager):
-    """Text of a target must never make the window load anything."""
-
-    def createRequest(self, operation: Any, _request: Any, data: Any = None) -> Any:  # noqa: N802
-        return super().createRequest(operation, QNetworkRequest(QUrl()), data)
-
-
-class _NoNetworkFactory(QQmlNetworkAccessManagerFactory):
-    def create(self, parent: QObject) -> QNetworkAccessManager:
-        return _NoNetwork(parent)
 
 
 class _Icons(QQuickImageProvider):
@@ -153,6 +143,7 @@ class Bridge(QObject):
                 QTimer.singleShot(int(DECIDE_DELAY * 1000) + 20, self.tick.emit)
             self._card = current
             self.cardChanged.emit()
+            self.tick.emit()
         if self._queue() != queue_before:
             self.queueChanged.emit()
 
@@ -180,6 +171,14 @@ class Bridge(QObject):
     def cardProblem(self) -> str:  # noqa: N802
         approval_id, problem = self._card_problem
         return problem if approval_id == self._card.get("id") else ""
+
+    @Property(str, notify=cardChanged)
+    def lostAnswer(self) -> str:  # noqa: N802
+        """A problem of an answer whose card is no longer there to show it."""
+        approval_id, problem = self._card_problem
+        if not problem or approval_id == self._card.get("id"):
+            return ""
+        return f"Your last answer may not have counted: {problem}"
 
     @Property(bool, notify=tick)
     def mayDecide(self) -> bool:  # noqa: N802
@@ -269,6 +268,12 @@ class _Pipe(QObject):
 def _application() -> QGuiApplication:
     QGuiApplication.setApplicationName("amberowl")
     QGuiApplication.setDesktopFileName("amberowl")
+    # The window shows plain text only, so a target cannot make it load anything. Should one
+    # find a way, nothing leaves this computer: this proxy cannot exist. The connection to
+    # the scan does not use Qt.
+    QNetworkProxy.setApplicationProxy(
+        QNetworkProxy(QNetworkProxy.ProxyType.Socks5Proxy, "127.0.0.1", 0)
+    )
     application = QGuiApplication(sys.argv[:1])
     application.setWindowIcon(QIcon(str(ICON)))
     font = QFont(application.font())
@@ -279,11 +284,7 @@ def _application() -> QGuiApplication:
 
 def _engine(bridge: Bridge) -> QQmlApplicationEngine:
     engine = QQmlApplicationEngine()
-    factory = _NoNetworkFactory()
-    engine.setNetworkAccessManagerFactory(factory)
     engine.addImageProvider("icons", _Icons())
-    # Qt does not keep it.
-    engine.setProperty("factory", factory)
     mono = QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont).family()
     engine.setInitialProperties({"app": bridge, "mono": mono})
     engine.load(QUrl.fromLocalFile(str(QML / "Main.qml")))
@@ -295,6 +296,8 @@ def _say_ready() -> None:
     # From here on, a message could quote the target, and the terminal must not show it.
     nothing = os.open(os.devnull, os.O_WRONLY)
     os.dup2(nothing, 2)
+    # A browser started from here would keep the pipe open after the window is gone.
+    os.dup2(nothing, 1)
 
 
 def check() -> int:

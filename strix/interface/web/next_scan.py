@@ -64,7 +64,7 @@ class NextScan:
     folder: str
     # Whether the closed scan ended with an error.
     failed: bool = False
-    # Whether the native window shows the scans, and not the browser.
+    # Whether the native window is there for it. Only set for the process of the scan.
     in_window: bool = False
 
 
@@ -131,7 +131,7 @@ def _run_worker(
                 "environment": environment,
                 "options": options,
                 "folder": folder,
-                "in_window": following.in_window,
+                "in_window": window is not None and not window.failed,
                 "listener": _share(listener, int(number)),
             }
             try:

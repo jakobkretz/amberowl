@@ -20,10 +20,13 @@ _CONNECTION = {
     "retrying": "Connection lost, trying again…",
     "stopping": "Stopping the scan…",
     "closing": "Closing the scan. The start page opens in a moment…",
+    "ended": "Scan ended.",
     "refused": "Not connected",
 }
 SEVERITIES = ("critical", "high", "medium", "low", "info")
-_INVISIBLE = re.compile("[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]")
+_INVISIBLE = re.compile(
+    "[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]"
+)
 
 
 def plain(text: object, limit: int) -> str:

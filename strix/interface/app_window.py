@@ -40,6 +40,8 @@ SOFTWARE_DRAWING = "QT_QUICK_BACKEND"
 # These would make Qt load code from somewhere else.
 _FOREIGN_CODE = ("QML", "QT_PLUGIN_PATH", "QT_QPA_PLATFORM_PLUGIN_PATH", "QT_QUICK_CONTROLS")
 _CLOSE_SECONDS = 3
+# Enough for the first start on a slow disk.
+_OPEN_SECONDS = 30
 _CHECK_SECONDS = 60
 _QT_LIBRARIES = {
     "apt-get": (
@@ -109,7 +111,11 @@ def app_problem() -> tuple[str, str]:
     return "", ""
 
 
-def window_loads() -> bool:
+def _clean(line: bytes) -> str:
+    return sanitize_terminal_text(line.decode(errors="replace")).strip()[:300]
+
+
+def loading_problem() -> str:
     """Load the window without showing it. Only that finds a missing system library."""
     try:
         done = subprocess.run(  # noqa: S603
@@ -120,9 +126,14 @@ def window_loads() -> bool:
             timeout=_CHECK_SECONDS,
             check=False,
         )
-    except (OSError, subprocess.TimeoutExpired):
-        return False
-    return done.returncode == 0
+    except subprocess.TimeoutExpired:
+        return "it does not answer"
+    except OSError as exc:
+        return str(exc)
+    if done.returncode == 0:
+        return ""
+    lines = [_clean(line) for line in done.stderr.splitlines() if line.strip()]
+    return lines[-1] if lines else f"it ended with code {done.returncode}"
 
 
 class AppWindow:
@@ -207,14 +218,17 @@ class AppWindow:
 
     def _read_errors(self, stream: IO[bytes]) -> None:
         for line in stream:
-            self._errors.append(sanitize_terminal_text(line.decode(errors="replace")).strip()[:300])
+            self._errors.append(_clean(line))
 
     def _watch(self, process: subprocess.Popen[bytes], environment: dict[str, str]) -> None:
         errors = threading.Thread(target=self._read_errors, args=(process.stderr,), daemon=True)
         errors.start()
+        late = threading.Timer(_OPEN_SECONDS, self._report_late)
+        late.daemon = True
+        late.start()
         with cast("IO[bytes]", process.stdout) as stdout:
             ready = stdout.readline().strip() == b"ready"
-            stdout.read()
+        late.cancel()
         code = process.wait()
         errors.join(1)
         self._let_go(process)
@@ -234,14 +248,20 @@ class AppWindow:
         elif on_quit is not None:
             on_quit()
 
-    def _report(self, *, ready: bool) -> None:
-        said = "ended unexpectedly" if ready else "could not open"
+    def _report_late(self) -> None:
+        if not self._closing:
+            self._point_to_browser("has not appeared yet")
+
+    def _point_to_browser(self, said: str) -> None:
         self._console.print(
             f"\nThe amberowl window {said}. The scan goes on. Follow it and answer its "
             "approvals in the browser at:",
             style="bold yellow",
         )
         self._console.print(f"  http://127.0.0.1:{self._port}/#token={self.token}", markup=False)
+
+    def _report(self, *, ready: bool) -> None:
+        self._point_to_browser("ended unexpectedly" if ready else "could not open")
         if not ready:
             for line in self._errors:
                 self._console.print(f"  {line}", style="dim", markup=False)

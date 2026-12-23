@@ -123,10 +123,21 @@ def test_the_window_does_not_load_the_scan_engine() -> None:
     assert done.stdout.strip() == "False"
 
 
+@pytest.mark.parametrize(
+    ("code", "connection"),
+    [(1001, "ended"), (4401, "refused"), (4410, "closing"), (4429, "retrying"), (None, "retrying")],
+)
+def test_what_the_end_of_a_connection_means(code: int | None, connection: str) -> None:
+    link = Link(1, "t", lambda: None)
+    link.connection = "open"
+    link._disconnected(code)
+    assert link.connection == connection
+
+
 # --- approvals ---------------------------------------------------------------------
 
 
-async def test_a_new_card_has_to_be_looked_at_first(
+async def test_a_card_is_answered_once(
     gui: _Gui,  # noqa: F811
     window: _Window,
     monkeypatch: pytest.MonkeyPatch,
@@ -139,9 +150,6 @@ async def test_a_new_card_has_to_be_looked_at_first(
     assert window.shown["view"]["status"] == "1 waiting for you"
     assert window.shown["view"]["mood"] == "alert"
 
-    await window.link.decide("a1", approved=True)
-    assert decisions == []
-    await _eventually(window.link.may_decide)
     await asyncio.gather(*(window.link.decide("a1", approved=True) for _ in range(3)))
     assert decisions == [True]
 
@@ -151,15 +159,24 @@ async def test_a_shortened_action_can_only_be_blocked(
     window: _Window,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    decisions = _show_pending(monkeypatch, _guard(gui), summary="x" * 5_000_000)
+    guard = _guard(gui)
+    decisions = _show_pending(monkeypatch, guard, summary="x" * 5_000_000)
+    notes: list[str] = []
+    resolve = guard.resolve
+
+    def record(*arguments: Any, note: str = "", **options: Any) -> bool:
+        notes.append(note)
+        return resolve(*arguments, note=note, **options)
+
+    monkeypatch.setattr(guard, "resolve", record)
     gui.runtime.controller.notify_changed()
     await _eventually(lambda: bool(window.shown["cards"]))
     assert window.shown["cards"][0]["truncated"]
-    window.link._hold_until = 0
-    await window.link.decide("a1", approved=True)
+    with pytest.raises(CommandError, match="not shown in full"):
+        await window.link.decide("a1", approved=True)
     assert decisions == []
     await window.link.decide("a1", approved=False, note="Too long")
-    assert decisions == [False]
+    assert (decisions, notes) == ([False], ["Too long"])
 
 
 async def test_a_refused_answer_can_be_given_again(
@@ -170,7 +187,6 @@ async def test_a_refused_answer_can_be_given_again(
     _show_pending(monkeypatch, _guard(gui))
     gui.runtime.controller.notify_changed()
     await _eventually(lambda: bool(window.shown["cards"]))
-    window.link._hold_until = 0
 
     async def refuse(*_: Any) -> None:
         raise CommandError("Not now")
@@ -181,14 +197,15 @@ async def test_a_refused_answer_can_be_given_again(
     assert not window.shown["cards"][0]["answered"]
 
 
-async def test_an_answer_for_a_card_that_left_does_nothing(window: _Window) -> None:
-    window.link._hold_until = 0
-    await window.link.decide("gone", approved=True)
+async def test_an_answer_for_a_card_that_left_is_not_lost_silently(window: _Window) -> None:
+    with pytest.raises(CommandError, match="expired"):
+        await window.link.decide("gone", approved=True)
     assert window.link._answers == {}
 
 
 def test_names_and_reasons_cannot_pretend_to_be_the_window() -> None:
     assert view.plain("Agent\u202eevil\nAllowed\u200b", 60) == "Agent evil Allowed "
+    assert view.plain("a\u2028Allowed\u061c", 60) == "a Allowed "
     assert view.plain("x" * 70, 60) == "x" * 60 + "…"
 
 
@@ -238,6 +255,29 @@ def test_the_status_texts_are_those_of_the_web_page() -> None:
     page = (WEB / "App.tsx").read_text()
     for text in view._CONNECTION.values():
         assert text in page, text
+
+
+def test_the_card_waits_as_long_as_on_the_web_page() -> None:
+    page = (WEB / "store.ts").read_text()
+    window = (APP / "window.py").read_text()
+    delay = re.search(r"^DECIDE_DELAY = ([\d.]+)$", window, flags=re.M)
+    assert delay is not None
+    assert f"DECIDE_DELAY = {float(delay[1]) * 1000:.0f};" in page
+
+
+def test_the_card_speaks_like_the_web_page() -> None:
+    page = (WEB / "Approvals.tsx").read_text()
+    card = (APP / "qml" / "ApprovalCard.qml").read_text()
+    for text in (
+        "Risk check: ",
+        "This action is too long to show in full, so it can only be blocked here.",
+        "Block and suggest:",
+        "Own note…",
+        "What should the agent do instead?",
+        "Block with note",
+    ):
+        assert text in page, text
+        assert text in card, text
 
 
 def test_the_colours_are_those_of_the_web_page() -> None:

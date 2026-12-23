@@ -8,6 +8,7 @@ import subprocess
 import sys
 import threading
 import time
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -20,7 +21,6 @@ from strix.interface.web.cli import parse_gui_options
 
 if TYPE_CHECKING:
     from collections.abc import Callable
-    from pathlib import Path
 
 TOKEN = "window-" + "t0k3n"
 READY = "print('ready', flush=True)\n"
@@ -83,6 +83,23 @@ def test_the_token_only_goes_through_the_pipe(
     assert not window.quit
 
 
+def test_the_window_never_imports_from_the_scanned_folder(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    started: list[Any] = []
+
+    def popen(command: list[str], **options: Any) -> None:
+        started.append((command, options))
+        raise OSError("enough")
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(app_window.subprocess, "Popen", popen)
+    AppWindow(8123, TOKEN).open()
+    ((command, options),) = started
+    assert command == [sys.executable, "-P", "-m", "strix.app"]
+    assert options["cwd"] == Path.home()
+
+
 def test_closing_the_window_quits(desk: _Desk) -> None:
     window = desk.open(READY)
     closed = threading.Event()
@@ -101,12 +118,15 @@ def test_a_window_closed_between_two_scans_is_not_forgotten(desk: _Desk) -> None
 
 
 def test_a_crash_leaves_the_scan_alone_and_says_where_it_goes_on(desk: _Desk) -> None:
-    window = desk.open(READY + "sys.exit(1)")
+    starts = desk.folder / "starts"
+    count = f"open({str(starts)!r}, 'a').write('x')\n"
+    window = desk.open(count + READY + "sys.exit(1)")
     quitting: list[int] = []
     window.when_closed(lambda: quitting.append(1))
     _until(lambda: "Ctrl-C" in desk.said.getvalue())
     assert (window.quit, window.failed, quitting) == (False, True, [])
     assert "ended unexpectedly" in desk.said.getvalue()
+    assert starts.read_text() == "x"
     assert f"http://127.0.0.1:8123/#token={TOKEN}" in desk.said.getvalue()
 
 
@@ -214,10 +234,11 @@ def test_what_keeps_the_window_from_opening(
 
 def test_doctor_only_notes_a_missing_window(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(doctor, "app_problem", lambda: ("", ""))
-    monkeypatch.setattr(doctor, "window_loads", lambda: True)
+    monkeypatch.setattr(doctor, "loading_problem", lambda: "")
     assert doctor._app_check().ok
-    monkeypatch.setattr(doctor, "window_loads", lambda: False)
+    monkeypatch.setattr(doctor, "loading_problem", lambda: "no libEGL.so.1")
     broken = doctor._app_check()
+    assert "libEGL.so.1" in broken.detail
     assert (broken.ok, broken.required) == (False, False)
     monkeypatch.setattr(doctor, "app_problem", lambda: ("not installed", "Install it"))
     assert "Install it" in doctor._app_check().fix
@@ -228,7 +249,35 @@ def test_the_check_survives_a_window_that_hangs(monkeypatch: pytest.MonkeyPatch)
         raise subprocess.TimeoutExpired("window", 1)
 
     monkeypatch.setattr(app_window.subprocess, "run", hang)
-    assert app_window.window_loads() is False
+    assert "answer" in app_window.loading_problem()
+
+
+def test_the_check_says_what_is_missing(monkeypatch: pytest.MonkeyPatch) -> None:
+    code = "import sys; print('Traceback', file=sys.stderr); sys.exit('no \\x1b[31mlibEGL.so.1')"
+    monkeypatch.setattr(app_window, "window_command", lambda *_: [sys.executable, "-c", code])
+    problem = app_window.loading_problem()
+    assert "libEGL.so.1" in problem
+    assert "\x1b" not in problem
+
+
+def test_a_window_that_does_not_appear_is_reported(
+    desk: _Desk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(app_window, "_OPEN_SECONDS", 0.1)
+    window = desk.open(WAIT)
+    _until(lambda: TOKEN in desk.said.getvalue())
+    assert "has not appeared yet" in desk.said.getvalue()
+    assert not window.failed
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="shell of POSIX")
+def test_a_browser_left_open_does_not_hide_that_the_window_went(desk: _Desk) -> None:
+    # It inherits the output of the window and lives on.
+    browser = "import subprocess\nsubprocess.Popen(['sleep', '15'], stderr=subprocess.DEVNULL)\n"
+    window = desk.open(READY + browser)
+    closed = threading.Event()
+    window.when_closed(closed.set)
+    assert closed.wait(5)
 
 
 def test_app_takes_the_flags_of_the_gui_but_no_open() -> None:

@@ -85,7 +85,7 @@ ApplicationWindow {
             width: parent.width - 40
             spacing: 10
 
-            ApprovalCard { visible: window.asks; app: window.app; mono: window.mono; Layout.fillWidth: true }
+            ApprovalCard { visible: window.asks; app: window.app; mono: window.mono; behind: leave.visible; Layout.fillWidth: true }
             Repeater {
                 model: window.app.queue
                 AbstractButton {
@@ -96,17 +96,18 @@ ApplicationWindow {
                     topPadding: 8
                     bottomPadding: 8
                     hoverEnabled: true
-                    Accessible.name: modelData.agent
+                    Accessible.name: modelData.agent + ": " + modelData.summary
                     onClicked: window.app.choose(modelData.id)
                     background: Rectangle { radius: 8; color: Theme.card; border.color: waiting.hovered || waiting.visualFocus ? Theme.amber : Theme.line }
                     contentItem: RowLayout {
                         spacing: 12
-                        PlainText { text: waiting.modelData.agent; font.weight: Font.DemiBold }
+                        PlainText { text: waiting.modelData.agent; font.weight: Font.DemiBold; elide: Text.ElideRight; Layout.maximumWidth: 220 }
                         PlainText { text: waiting.modelData.summary; color: Theme.muted; font { family: window.mono; pixelSize: 13 } maximumLineCount: 1; elide: Text.ElideRight; Layout.fillWidth: true }
                     }
                 }
             }
             PlainText { visible: window.view.more > 0; text: window.view.more + " more waiting"; color: Theme.faint; font.pixelSize: 13 }
+            PlainText { objectName: "lostAnswer"; visible: !!text; text: window.app.lostAnswer; color: Theme.red; wrapMode: Text.Wrap; Layout.fillWidth: true }
             Repeater {
                 model: window.view.errors
                 PlainText { required property string modelData; text: modelData; color: Theme.red; wrapMode: Text.Wrap; Layout.fillWidth: true }
