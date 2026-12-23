@@ -64,6 +64,23 @@ type session struct {
 	mu     sync.Mutex
 	reader observer
 	over   bool
+	// Whether the target has said anything, and whether both sides left HTTP/1.
+	spoke, switched bool
+	answered        chan struct{} // gets a value when the target has said something
+}
+
+// state says whether every request has its answer.
+func (s *session) state() (idle, switched bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	h, ok := s.reader.(*http1)
+	return s.over || ok && len(h.waiting) == 0 && h.sending == nil, s.switched
+}
+
+func (s *session) hasAnswered() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.spoke
 }
 
 func (s *session) see(fromClient bool, p []byte) {
@@ -71,9 +88,16 @@ func (s *session) see(fromClient bool, p []byte) {
 		if fromClient {
 			s.reader.fromClient(p, now)
 		} else {
+			s.spoke = true
 			s.reader.fromTarget(p, now)
 		}
 	})
+	if !fromClient {
+		select {
+		case s.answered <- struct{}{}:
+		default:
+		}
+	}
 }
 
 func (s *session) end(targetEnded bool, reason string) {
@@ -106,6 +130,18 @@ func (s *session) guarded(read func(time.Time)) {
 
 func (s *session) finish(e *exchange) { s.out.finished <- finished{s.host, s.port, s.isTLS, e} }
 
+// sealed is a connection that could not be opened. Only that it was there is recorded.
+type sealed struct {
+	s *session
+	e *exchange
+}
+
+func (*sealed) fromClient([]byte, time.Time) {}
+func (*sealed) fromTarget([]byte, time.Time) {}
+func (c *sealed) closed(bool, string, time.Time) {
+	c.s.finish(c.e)
+}
+
 // --- HTTP/1 ---
 
 const (
@@ -130,6 +166,8 @@ type http1 struct {
 	answerHead bool
 	answerBody framing
 
+	answers int // complete ones
+
 	early []byte // what the target sent before the client said anything
 	begun bool
 }
@@ -149,6 +187,14 @@ func (h *http1) fromClient(p []byte, now time.Time) {
 				continue
 			}
 			h.sending = &exchange{protocol: "http1", created: now}
+			if begun := h.answering; begun != nil && len(h.waiting) == 0 {
+				// The answer began before the request. The client takes it for the answer to this one.
+				*h.sending = *begun
+				e := h.sending
+				e.created, e.requestDone, e.requestEnd = now, false, time.Time{}
+				e.notes = []string{"the answer began before the request"}
+				h.answering = e
+			}
 			h.requestHead = false
 			h.waiting = append(h.waiting, h.sending)
 		}
@@ -211,12 +257,15 @@ func (h *http1) fromTarget(p []byte, now time.Time) {
 	}
 	for len(p) > 0 {
 		if h.answering == nil {
+			if h.answers > 0 && (p[0] == '\r' || p[0] == '\n') {
+				p = p[1:] // some servers send an empty line after a body
+				continue
+			}
 			if len(h.waiting) > 0 {
 				h.answering = h.waiting[0]
 			} else {
 				// The target saw one more request than was read here, as after request smuggling.
 				h.answering = &exchange{protocol: "http1", created: now, requestDone: true, requestEnd: now, notes: []string{"the target sent this answer without a request of its own"}}
-				h.waiting = append(h.waiting, h.answering)
 			}
 			h.answerHead, h.partHead = false, nil
 			h.answering.answerStart = now
@@ -257,7 +306,8 @@ func (h *http1) fromTarget(p []byte, now time.Time) {
 		}
 		e.status, e.answerHead = status, head
 		e.encoding = strings.Join(values(head, "content-encoding"), ",")
-		if status == 101 {
+		// Without having been asked, the client goes on with HTTP/1, whatever the target says.
+		if status == 101 && len(values(e.head, "upgrade")) > 0 {
 			h.switched(e, p, now)
 			return
 		}
@@ -271,9 +321,10 @@ func (h *http1) fromTarget(p []byte, now time.Time) {
 func (h *http1) answerEnded(now time.Time) {
 	e := h.answering
 	h.answering = nil
+	h.answers++
 	e.answerDone, e.answerEnd = true, now
 	e.trailer = h.answerBody.trailer
-	h.waiting = h.waiting[1:]
+	h.remove(e)
 	if e == h.sending && e.expects && len(e.request.data) == 0 {
 		// Refused before the body was sent: what comes next is a new request.
 		h.requestEnded(e.answerStart)
@@ -300,13 +351,16 @@ func (h *http1) remove(gone *exchange) {
 // switched hands the connection to the reader of the protocol that both sides agreed on.
 func (h *http1) switched(e *exchange, rest []byte, now time.Time) {
 	h.remove(e)
+	h.s.switched = true
 	e.requestDone, e.answerDone, e.answerEnd = true, true, now
-	upgrade := values(e.answerHead, "upgrade")
+	both := func(protocol string) bool {
+		return hasToken(values(e.head, "upgrade"), protocol) && hasToken(values(e.answerHead, "upgrade"), protocol)
+	}
 	switch {
-	case hasToken(upgrade, "websocket"):
+	case both("websocket"):
 		h.s.finish(e)
 		h.s.reader = newWebSocket(h.s, e)
-	case hasToken(upgrade, "h2c"):
+	case both("h2c"):
 		// The answer to this request comes as the first stream of HTTP/2.
 		e.answerDone, e.status, e.answerHead, e.encoding = false, 0, nil, ""
 		next := newHTTP2(h.s)
@@ -330,7 +384,11 @@ func (h *http1) closed(targetEnded bool, reason string, now time.Time) {
 		h.begun = true
 		h.fromTarget(h.early, now)
 	}
-	for _, e := range h.waiting {
+	unfinished := h.waiting
+	if h.answering != nil && len(unfinished) == 0 {
+		unfinished = []*exchange{h.answering}
+	}
+	for _, e := range unfinished {
 		complete := e == h.answering && h.answerHead && h.answerBody.kind == untilClose && targetEnded
 		if e == h.answering {
 			e.answerEnd = now

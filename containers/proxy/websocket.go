@@ -5,13 +5,16 @@ import (
 	"compress/flate"
 	"encoding/binary"
 	"io"
+	"strings"
 	"time"
 )
 
 const (
 	window = 32 << 10
+	// A packed message is needed whole, or those after it cannot be unpacked either.
+	packedLimit = 16 << 20
 	// unpackLimit stops a small message that unpacks to gigabytes.
-	unpackLimit = 16 << 20
+	unpackLimit = 256 << 20
 )
 
 // webSocket records each message as an entry of its own.
@@ -35,7 +38,6 @@ type messages struct {
 	open       bool
 
 	before []byte // the end of what was unpacked, which later messages can refer to
-	broken bool
 }
 
 func newWebSocket(s *session, e *exchange) *webSocket {
@@ -65,7 +67,11 @@ func (w *webSocket) read(m *messages, isClient bool, p []byte, now time.Time) {
 					part[i] ^= m.mask[(m.at+i)%4]
 				}
 			}
-			m.message.add(part)
+			if m.compressed && len(m.message.data)+n <= packedLimit {
+				m.message.data = append(m.message.data, part...)
+			} else {
+				m.message.add(part)
+			}
 		}
 		m.at += n
 		m.left -= uint64(n)
@@ -131,14 +137,9 @@ func (w *webSocket) emit(m *messages, isClient bool, now time.Time, note string)
 		e.notes = append(e.notes, note)
 	}
 	if m.compressed {
-		if content.cut || m.broken {
-			m.broken = true
+		var ok bool
+		if content, ok = m.unpack(content); !ok {
 			e.notes = append(e.notes, "the message could not be unpacked")
-		} else {
-			content = m.unpack(content.data)
-			if m.broken {
-				e.notes = append(e.notes, "the message could not be unpacked")
-			}
 		}
 	}
 	if isClient {
@@ -149,21 +150,38 @@ func (w *webSocket) emit(m *messages, isClient bool, now time.Time, note string)
 	w.s.finish(e)
 }
 
-func (m *messages) unpack(data []byte) kept {
-	// The sender leaves this ending out; the second part is an empty last block.
-	whole := io.MultiReader(bytes.NewReader(data), bytes.NewReader([]byte("\x00\x00\xff\xff\x01\x00\x00\xff\xff")))
-	unpacked, err := io.ReadAll(io.LimitReader(flate.NewReaderDict(whole, m.before), unpackLimit+1))
-	if err != nil || len(unpacked) > unpackLimit {
-		m.broken = true
-		if len(unpacked) == 0 {
-			unpacked = data
+// ending is a kept beginning that also remembers the last bytes.
+type ending struct {
+	kept
+	last []byte
+}
+
+func (e *ending) Write(p []byte) (int, error) {
+	e.add(p)
+	e.last = append(e.last, p[max(0, len(p)-window):]...)
+	if len(e.last) > 2*window {
+		e.last = append(e.last[:0], e.last[len(e.last)-window:]...)
+	}
+	return len(p), nil
+}
+
+// unpack returns the message as it came when that does not work. The messages after it
+// are then tried without what came before: those that need it fail, instead of being wrong.
+func (m *messages) unpack(message kept) (kept, bool) {
+	if !message.cut {
+		// The sender leaves this ending out; the second part is an empty last block.
+		whole := io.MultiReader(bytes.NewReader(message.data), strings.NewReader("\x00\x00\xff\xff\x01\x00\x00\xff\xff"))
+		out := &ending{last: m.before}
+		n, err := io.Copy(out, io.LimitReader(flate.NewReaderDict(whole, m.before), unpackLimit))
+		if err == nil && n < unpackLimit {
+			m.before = bytes.Clone(out.last[max(0, len(out.last)-window):])
+			return out.kept, true
 		}
 	}
-	m.before = append(m.before, unpacked...)
-	m.before = bytes.Clone(m.before[max(0, len(m.before)-window):])
+	m.before = nil
 	var found kept
-	found.add(unpacked)
-	return found
+	found.add(message.data)
+	return found, false
 }
 
 func (w *webSocket) closed(_ bool, reason string, now time.Time) {

@@ -8,14 +8,18 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
 const (
 	connectTime = 30 * time.Second
+	// headPause is how long a client may pause within a head before it is passed on as it is.
+	headPause = time.Second
 	// lingerTime is how long one side may stay silent after the other has closed.
 	lingerTime = 60 * time.Second
 )
@@ -26,21 +30,43 @@ type proxy struct {
 	ca       *authority
 	out      *recorder
 	port     int // its own
+	linger   time.Duration
 	sessions tls.ClientSessionCache
 	buffers  sync.Pool
+	old      sync.Map // addresses that only OpenSSL can talk to
 }
 
 func newProxy(ca *authority, out *recorder, port int) *proxy {
 	return &proxy{
-		ca: ca, out: out, port: port, sessions: tls.NewLRUClientSessionCache(1000),
+		ca: ca, out: out, port: port, linger: lingerTime, sessions: tls.NewLRUClientSessionCache(1000),
 		buffers: sync.Pool{New: func() any { b := make([]byte, 32<<10); return &b }},
 	}
 }
 
 // halfCloser is a connection whose sending side can be closed alone.
 type halfCloser interface {
-	net.Conn
+	io.ReadWriteCloser
 	CloseWrite() error
+	SetReadDeadline(time.Time) error
+}
+
+// patient is a connection that may be silent for any time, until the other side has closed.
+type patient struct {
+	halfCloser
+	linger  time.Duration
+	limited atomic.Bool
+}
+
+func (c *patient) Read(b []byte) (int, error) {
+	if c.limited.Load() {
+		_ = c.SetReadDeadline(time.Now().Add(c.linger))
+	}
+	return c.halfCloser.Read(b)
+}
+
+func (c *patient) limit() {
+	c.limited.Store(true)
+	_ = c.SetReadDeadline(time.Now().Add(c.linger))
 }
 
 // peeked is a connection of which the first bytes were read already.
@@ -66,71 +92,84 @@ func (p *proxy) dial(host string, port int) (*net.TCPConn, error) {
 }
 
 func (p *proxy) serve(c *net.TCPConn) {
-	defer c.Close()
 	client := peeked{c, bufio.NewReaderSize(c, 4<<10)}
 	var to *plainTarget
 	defer func() {
 		if to != nil {
 			to.close(noteClientLeft)
 		}
+		hangUp(c)
 	}()
 	for {
-		head, err := readHead(client.r)
+		head, whole, err := readHead(client)
 		if err != nil {
-			if errors.Is(err, errTooLong) {
+			if to != nil && errors.Is(err, io.EOF) {
+				p.halfClosed(to)
+			} else if errors.Is(err, errTooLong) {
+				to = p.leave(to)
 				refuse(c, "431 Request Header Fields Too Large", err.Error())
 			}
 			return
 		}
 		method, target := requestLine(head)
 		if strings.EqualFold(method, "CONNECT") {
-			if to != nil {
-				to.close(noteClientLeft)
-				to = nil
-			}
+			to = p.leave(to)
 			p.connect(client, target, head)
 			return
 		}
 		host, port, out, err := origin(head)
 		if err != nil {
+			to = p.leave(to)
 			refuse(c, "400 Bad Request", err.Error())
 			return
 		}
 		if to == nil || to.s.host != host || to.s.port != port {
-			if to != nil {
-				to.close(noteClientLeft)
-			}
+			to = p.leave(to)
 			if to, err = p.plain(c, host, port); err != nil {
 				p.failed(host, port, false, out, err)
 				refuse(c, "502 Bad Gateway", err.Error())
 				return
 			}
 		}
-		if !to.send(out) || !p.passBody(client, to, out) {
+		if !to.send(out) || !p.passBody(client, to, out, whole) {
 			return
 		}
 	}
 }
 
-// readHead reads up to the empty line after a head.
-func readHead(r *bufio.Reader) ([]byte, error) {
-	var head []byte
+// hangUp closes a connection so that the other side can still read what was sent to it:
+// closing it with unread data would throw that away.
+func hangUp(c *net.TCPConn) {
+	_ = c.CloseWrite() // fails when it was done before
+	_ = c.SetReadDeadline(time.Now().Add(2 * time.Second))
+	_, _ = io.CopyN(io.Discard, c, 64<<20)
+	c.Close()
+}
+
+// readHead reads up to the empty line after a head. When the client stops before it, as
+// some tests do, whole is false and the target gets what there is.
+func readHead(client peeked) (head []byte, whole bool, err error) {
+	defer client.SetReadDeadline(time.Time{}) //nolint:errcheck // the next read fails as well
 	for {
-		line, err := r.ReadSlice('\n')
+		line, err := client.r.ReadSlice('\n')
 		if len(head) == 0 && len(bytes.Trim(line, "\r\n")) == 0 && err == nil {
 			continue
 		}
 		head = append(head, line...)
 		if len(head) > bodyLimit {
-			return nil, errTooLong
+			return nil, false, errTooLong
 		}
-		if err == nil && (len(line) == 1 || len(line) == 2 && line[0] == '\r') {
-			if n := len(head) - len(line); head[n-1] == '\n' {
-				return head, nil
-			}
+		if err == nil && (len(line) == 1 || len(line) == 2 && line[0] == '\r') && head[len(head)-len(line)-1] == '\n' {
+			return head, true, nil
 		}
 		if err != nil && !errors.Is(err, bufio.ErrBufferFull) {
-			return nil, err
+			if bytes.IndexByte(head, '\n') < 0 {
+				return nil, false, err
+			}
+			return head, false, nil
+		}
+		if bytes.IndexByte(head, '\n') >= 0 {
+			_ = client.SetReadDeadline(time.Now().Add(headPause))
 		}
 	}
 }
@@ -159,12 +198,9 @@ func origin(head []byte) (host string, port int, out []byte, err error) {
 		out = append(out, '/')
 	}
 	rest = rest[end:]
-	line := bytes.IndexByte(rest, '\n') + 1
-	out = append(out, rest[:line]...)
-	for rest = rest[line:]; len(rest) > 0; rest = rest[line:] {
-		line = bytes.IndexByte(rest, '\n') + 1
-		if !bytes.HasPrefix(bytes.ToLower(rest[:line]), []byte("proxy-connection:")) {
-			out = append(out, rest[:line]...)
+	for i, line := range bytes.SplitAfter(rest, []byte("\n")) {
+		if i == 0 || !bytes.HasPrefix(bytes.ToLower(line), []byte("proxy-connection:")) {
+			out = append(out, line...)
 		}
 	}
 	return host, port, out, nil
@@ -203,8 +239,10 @@ func (p *proxy) failed(host string, port int, isTLS bool, request []byte, proble
 // --- plain HTTP, request by request ---
 
 type plainTarget struct {
-	conn *net.TCPConn
-	s    *session
+	conn  *patient
+	s     *session
+	ended atomic.Bool
+	gone  chan struct{} // closed when nothing more goes to the client
 }
 
 func (p *proxy) plain(client *net.TCPConn, host string, port int) (*plainTarget, error) {
@@ -212,11 +250,14 @@ func (p *proxy) plain(client *net.TCPConn, host string, port int) (*plainTarget,
 	if err != nil {
 		return nil, err
 	}
-	to := &plainTarget{conn, p.out.session(host, port, false)}
+	to := &plainTarget{conn: &patient{halfCloser: conn, linger: p.linger}, s: p.out.session(host, port, false), gone: make(chan struct{})}
 	go func() {
-		written, err := p.pass(to.s, false, client, conn)
+		defer close(to.gone)
+		written, err := p.pass(to.s, false, client, to.conn)
 		if to.end(err == nil, leaver(written)) {
-			client.Close() // the target ended it, not the change to another host
+			// The target ended it, not the change to another host.
+			_ = client.CloseWrite()
+			_ = client.SetReadDeadline(time.Now().Add(p.linger))
 		}
 	}()
 	return to, nil
@@ -230,9 +271,7 @@ func (t *plainTarget) send(b []byte) bool {
 
 // end reports whether this call was the one that ended it.
 func (t *plainTarget) end(targetEnded bool, reason string) bool {
-	t.s.mu.Lock()
-	first := !t.s.over
-	t.s.mu.Unlock()
+	first := t.ended.CompareAndSwap(false, true)
 	t.s.end(targetEnded, reason)
 	t.conn.Close()
 	return first
@@ -240,23 +279,50 @@ func (t *plainTarget) end(targetEnded bool, reason string) bool {
 
 func (t *plainTarget) close(reason string) { t.end(false, reason) }
 
-// passBody passes what belongs to the request and reports whether another may follow.
-func (p *proxy) passBody(client peeked, to *plainTarget, head []byte) bool {
-	body := requestFraming(head)
-	if !body.clear || len(values(head, "upgrade")) > 0 {
-		// The target may see another end of this request, so the rest is all for it.
-		body = framing{kind: untilClose}
+// leave ends the connection to a target after its last answer, so that nothing else is
+// written to the client at the same time.
+func (p *proxy) leave(to *plainTarget) *plainTarget {
+	if to != nil {
+		to.settle()
+		to.close(noteClientLeft)
+		<-to.gone
 	}
-	buffer := p.buffers.Get().(*[]byte)
-	defer p.buffers.Put(buffer)
+	return nil
+}
+
+// settle waits until every request has its answer, or the connection is no longer HTTP/1.
+// A target that says nothing for long is treated like the second.
+func (t *plainTarget) settle() (switched bool) {
+	silence := time.NewTimer(t.conn.linger)
+	defer silence.Stop()
+	for {
+		idle, switched := t.s.state()
+		if idle || switched {
+			return switched
+		}
+		select {
+		case <-t.s.answered:
+			silence.Reset(t.conn.linger)
+		case <-t.gone:
+			return false
+		case <-silence.C:
+			return true
+		}
+	}
+}
+
+// passBody passes what belongs to the request and reports whether another may follow.
+func (p *proxy) passBody(client peeked, to *plainTarget, head []byte, whole bool) bool {
+	body := requestFraming(head)
+	if !whole || !body.clear {
+		// The target may see another end of this request, so what follows is for it, too.
+		return p.passRest(client, to)
+	}
 	for !body.done {
-		if _, err := client.r.Peek(1); err != nil {
-			if errors.Is(err, io.EOF) && body.kind == untilClose {
-				p.halfClosed(to)
-			}
+		ready, err := buffered(client)
+		if err != nil {
 			return false
 		}
-		ready, _ := client.r.Peek(min(client.r.Buffered(), len(*buffer)))
 		n := body.take(ready, func([]byte) {})
 		if !to.send(ready[:n]) {
 			return false
@@ -265,22 +331,55 @@ func (p *proxy) passBody(client peeked, to *plainTarget, head []byte) bool {
 			return false
 		}
 	}
+	if len(values(head, "upgrade")) > 0 && to.settle() {
+		return p.passRest(client, to)
+	}
 	return true
 }
 
-// halfClosed waits for the rest of the answer after the client has stopped sending.
-func (p *proxy) halfClosed(to *plainTarget) {
-	if to.conn.CloseWrite() != nil {
-		return
+func buffered(client peeked) ([]byte, error) {
+	if _, err := client.r.Peek(1); err != nil {
+		return nil, err
 	}
-	for deadline := time.Now().Add(lingerTime); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
-		to.s.mu.Lock()
-		over := to.s.over
-		to.s.mu.Unlock()
-		if over {
-			return
+	return client.r.Peek(client.r.Buffered())
+}
+
+// passRest passes everything on, until the client asks for an address again after the
+// target has answered: that request may be for another target.
+func (p *proxy) passRest(client peeked, to *plainTarget) bool {
+	for {
+		ready, err := buffered(client)
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				p.halfClosed(to)
+			}
+			return false
+		}
+		if to.s.hasAnswered() && asksForAddress(ready) {
+			return true
+		}
+		if !to.send(ready) {
+			return false
+		}
+		if _, err := client.r.Discard(len(ready)); err != nil {
+			return false
 		}
 	}
+}
+
+func asksForAddress(ready []byte) bool {
+	line, _, _ := bytes.Cut(ready, []byte("\n"))
+	method, target, _ := bytes.Cut(line, []byte(" "))
+	return len(method) > 0 && len(bytes.Trim(method, "ABCDEFGHIJKLMNOPQRSTUVWXYZ")) == 0 && bytes.HasPrefix(bytes.ToLower(target), []byte("http://"))
+}
+
+// halfClosed waits for the rest of the answers after the client has stopped sending.
+func (p *proxy) halfClosed(to *plainTarget) {
+	if idle, _ := to.s.state(); idle || to.conn.CloseWrite() != nil {
+		return
+	}
+	to.conn.limit()
+	<-to.gone
 }
 
 // --- tunnels ---
@@ -301,58 +400,65 @@ func (p *proxy) connect(client peeked, address string, head []byte) {
 	if _, err = io.WriteString(client, "HTTP/1.1 200 Connection established\r\n\r\n"); err != nil {
 		return
 	}
-	first, err := client.r.Peek(1)
-	if err != nil {
+	early := peeked{target, bufio.NewReaderSize(target, 4<<10)}
+	if tls, err := speaksTLS(client, early); err != nil {
+		return
+	} else if !tls {
+		p.relay(p.out.session(host, port, false), client, early)
 		return
 	}
-	if first[0] != 0x16 { // no TLS
-		p.relay(p.out.session(host, port, false), client, target)
-		return
+	p.intercept(client, target, host, port, head)
+}
+
+// speaksTLS looks at the first byte of the client. Where the target speaks first, as with
+// SSH or SMTP, there is no TLS.
+func speaksTLS(client, target peeked) (bool, error) {
+	const wait = 100 * time.Millisecond
+	defer func() { _, _ = client.SetReadDeadline(time.Time{}), target.SetReadDeadline(time.Time{}) }()
+	for {
+		_ = client.SetReadDeadline(time.Now().Add(wait))
+		first, err := client.r.Peek(1)
+		if err == nil {
+			return first[0] == 0x16, nil
+		}
+		if !errors.Is(err, os.ErrDeadlineExceeded) {
+			return false, err
+		}
+		_ = target.SetReadDeadline(time.Now().Add(wait / 10))
+		if _, err = target.r.Peek(1); err == nil || !errors.Is(err, os.ErrDeadlineExceeded) {
+			return false, nil
+		}
 	}
-	p.intercept(client, target, host, port)
 }
 
 // intercept speaks TLS with both sides. The target chooses the protocol first, so the
-// client gets exactly what it would have got without the proxy.
-func (p *proxy) intercept(client peeked, target *net.TCPConn, host string, port int) {
-	var toTarget *tls.Conn
-	var problem error
+// client gets exactly what it would have got without the proxy. When the proxy cannot
+// open the connection it passes it on unread: it must not be what keeps a target away.
+func (p *proxy) intercept(client peeked, target *net.TCPConn, host string, port int, head []byte) {
+	first := &opening{peeked: client}
+	var toTarget halfCloser
+	problem := errors.New("the client's TLS cannot be read")
 	deadline := time.Now().Add(connectTime)
-	_, _ = client.SetDeadline(deadline), target.SetDeadline(deadline)
-	toClient := tls.Server(client, &tls.Config{MinVersion: tls.VersionTLS10, GetConfigForClient: func(hello *tls.ClientHelloInfo) (*tls.Config, error) {
-		toTarget = tls.Client(target, &tls.Config{
-			InsecureSkipVerify: true, //nolint:gosec // targets of a test often have bad certificates
-			ServerName:         hello.ServerName,
-			NextProtos:         hello.SupportedProtos,
-			ClientSessionCache: p.sessions,
-			MinVersion:         tls.VersionTLS10,
-			CipherSuites:       allCiphers(),
-			CurvePreferences:   curves,
-			Renegotiation:      tls.RenegotiateFreelyAsClient,
-		})
-		name, protocol := hello.ServerName, ""
+	_ = client.SetDeadline(deadline)
+	protocol := ""
+	toClient := tls.Server(first, &tls.Config{MinVersion: tls.VersionTLS10, GetConfigForClient: func(hello *tls.ClientHelloInfo) (*tls.Config, error) {
+		if toTarget, protocol, problem = p.secure(target, hello); problem != nil {
+			return nil, problem
+		}
+		problem = errors.New("the client's TLS does not fit the proxy")
+		name := hello.ServerName
 		if name == "" {
 			name = host
-		}
-		if problem = toTarget.Handshake(); problem == nil {
-			protocol = toTarget.ConnectionState().NegotiatedProtocol
-		} else if len(hello.SupportedProtos) > 0 {
-			protocol = "http/1.1" // for the message that says what went wrong
 		}
 		return p.ca.config(name, protocol)
 	}})
 	err := toClient.Handshake()
-	_, _ = client.SetDeadline(time.Time{}), target.SetDeadline(time.Time{})
-	if problem != nil {
-		problem = fmt.Errorf("TLS with %s failed: %w", host, problem)
-		var request []byte
-		if err == nil {
-			_ = client.SetDeadline(deadline)
-			if request, err = readHead(bufio.NewReader(toClient)); err == nil {
-				defer refuse(toClient, "502 Bad Gateway", problem.Error())
-			}
-		}
-		p.failed(host, port, true, request, problem)
+	_ = client.SetDeadline(time.Time{})
+	if toTarget != nil {
+		defer toTarget.Close()
+	}
+	if err != nil && !first.answered {
+		p.passUnread(first, host, port, head, problem)
 		return
 	}
 	s := p.out.session(host, port, true)
@@ -360,7 +466,7 @@ func (p *proxy) intercept(client peeked, target *net.TCPConn, host string, port 
 		s.end(false, "TLS with the client failed: "+err.Error())
 		return
 	}
-	if toTarget.ConnectionState().NegotiatedProtocol == "h2" {
+	if protocol == "h2" {
 		next := newHTTP2(s)
 		next.client.skip = len(preface)
 		s.mu.Lock()
@@ -370,8 +476,59 @@ func (p *proxy) intercept(client peeked, target *net.TCPConn, host string, port 
 	p.relay(s, toClient, toTarget)
 }
 
+// opening keeps what the client said first, as long as it got no answer but a refusal.
+type opening struct {
+	peeked
+	said     []byte
+	answered bool
+}
+
+func (o *opening) Read(b []byte) (int, error) {
+	n, err := o.peeked.Read(b)
+	if !o.answered {
+		o.said = append(o.said, b[:n]...)
+	}
+	return n, err
+}
+
+func (o *opening) Write(b []byte) (int, error) {
+	const alert = 0x15
+	if !o.answered {
+		if len(b) > 0 && b[0] == alert {
+			return len(b), nil
+		}
+		// Only written during the handshake: later, both directions run at the same time.
+		o.answered, o.said = true, nil
+	}
+	return o.peeked.Write(b)
+}
+
+// passUnread connects the client with the target itself.
+func (p *proxy) passUnread(client *opening, host string, port int, head []byte, problem error) {
+	said := client.said
+	s := p.out.session(host, port, true)
+	s.mu.Lock()
+	s.reader = &sealed{s, &exchange{
+		protocol: "http1", method: "CONNECT", created: time.Now(), head: head,
+		notes: []string{problem.Error(), "the connection was passed on unread"},
+	}}
+	s.mu.Unlock()
+	target, err := p.dial(host, port)
+	if err != nil {
+		s.end(false, err.Error())
+		return
+	}
+	defer target.Close()
+	if _, err = target.Write(said); err != nil {
+		s.end(false, err.Error())
+		return
+	}
+	p.relay(s, client.peeked, target)
+}
+
 // relay passes bytes in both directions until both sides are done.
-func (p *proxy) relay(s *session, client, target halfCloser) {
+func (p *proxy) relay(s *session, clientSide, targetSide halfCloser) {
+	client, target := &patient{halfCloser: clientSide, linger: p.linger}, &patient{halfCloser: targetSide, linger: p.linger}
 	over := make(chan struct{})
 	go func() {
 		defer close(over)
@@ -381,11 +538,11 @@ func (p *proxy) relay(s *session, client, target halfCloser) {
 			client.Close()
 			return
 		}
-		_ = client.SetReadDeadline(time.Now().Add(lingerTime))
+		client.limit()
 	}()
 	written, err := p.pass(s, true, target, client)
 	if err == nil && written && target.CloseWrite() == nil {
-		_ = target.SetReadDeadline(time.Now().Add(lingerTime))
+		target.limit()
 	} else {
 		s.end(false, noteClientLeft)
 		target.Close()

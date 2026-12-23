@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -33,7 +34,9 @@ type entry struct {
 	request, answer                     []byte
 }
 
-func start(t *testing.T) *rig {
+func start(t *testing.T) *rig { t.Helper(); return startWith(t, func(*proxy) {}) }
+
+func startWith(t *testing.T, change func(*proxy)) *rig {
 	t.Helper()
 	ca, err := openAuthority(t.TempDir())
 	if err != nil {
@@ -47,7 +50,9 @@ func start(t *testing.T) *rig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	go accept(l, newProxy(ca, out, l.Addr().(*net.TCPAddr).Port))
+	p := newProxy(ca, out, l.Addr().(*net.TCPAddr).Port)
+	change(p)
+	go accept(l, p)
 	r := &rig{t: t, address: l.Addr().String(), out: out}
 	t.Cleanup(func() {
 		l.Close()
@@ -303,17 +308,7 @@ func TestHTTP2WithAndWithoutTLS(t *testing.T) {
 }
 
 func TestTargetProblemsReachTheClientAndTheHistory(t *testing.T) {
-	closed := raw(t, func(*net.TCPConn) {})
 	r := start(t)
-	response, err := client(r, nil).Get("https://" + closed + "/x")
-	if err != nil {
-		t.Fatal(err)
-	}
-	body, _ := io.ReadAll(response.Body)
-	response.Body.Close()
-	if response.StatusCode != 502 || !strings.Contains(string(body), "TLS with 127.0.0.1 failed") {
-		t.Errorf("%d %q", response.StatusCode, body)
-	}
 	c := r.dial()
 	fmt.Fprint(c, "GET http://127.0.0.1:1/y HTTP/1.1\r\n\r\n")
 	if got, _ := io.ReadAll(c); !strings.HasPrefix(string(got), "HTTP/1.1 502") {
@@ -324,8 +319,8 @@ func TestTargetProblemsReachTheClientAndTheHistory(t *testing.T) {
 	if got, _ := io.ReadAll(c); !strings.Contains(string(got), "does not connect to itself") {
 		t.Errorf("%q", got)
 	}
-	for i, want := range []string{"GET /x TLS with", "GET /y dial", "CONNECT " + r.address + " the proxy"} {
-		e := r.entries(3)[i]
+	for i, want := range []string{"GET /y dial", "CONNECT " + r.address + " the proxy"} {
+		e := r.entries(2)[i]
 		if got := e.method + " " + e.path + " " + e.note; !strings.HasPrefix(got, want) || e.status != -1 {
 			t.Errorf("%q instead of %q", got, want)
 		}
@@ -461,6 +456,71 @@ func TestCertificatesAreTrustedWithTheAuthority(t *testing.T) {
 		roots.AddCert(second.cert)
 		if _, err := cert.Verify(x509.VerifyOptions{Roots: roots, DNSName: name}); err != nil {
 			t.Error(err)
+		}
+	}
+}
+
+// Whatever the proxy cannot open, the client reaches as if there were no proxy.
+func TestTLSThatCannotBeOpenedPassesUnread(t *testing.T) {
+	r := start(t)
+	hello := "\x16\x03\x01\x00\x05nonsense"
+	address := raw(t, func(c *net.TCPConn) {
+		b := make([]byte, 1000)
+		n, _ := c.Read(b)
+		if string(b[:n]) == hello {
+			fmt.Fprint(c, "the target's own answer")
+		}
+	})
+	c := r.tunnel(address)
+	fmt.Fprint(c, hello)
+	if got, _ := io.ReadAll(c); string(got) != "the target's own answer" {
+		t.Errorf("%q", got)
+	}
+	c.Close()
+	if e := r.entries(1)[0]; e.method != "CONNECT" || !strings.Contains(e.note, "passed on unread") {
+		t.Errorf("%+v", e)
+	}
+}
+
+func TestOldServersAreReachedWithOpenSSL(t *testing.T) {
+	if err := exec.Command("openssl", "s_client", "-help").Run(); err != nil {
+		t.Skip("no OpenSSL here")
+	}
+	folder := t.TempDir()
+	key, cert := filepath.Join(folder, "k"), filepath.Join(folder, "c")
+	if out, err := exec.Command("openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", key, "-out", cert, "-subj", "/CN=old").CombinedOutput(); err != nil {
+		t.Fatalf("%v %s", err, out)
+	}
+	l, _ := net.Listen("tcp", "127.0.0.1:0")
+	address := l.Addr().String()
+	l.Close()
+	server := exec.Command("openssl", "s_server", "-accept", address, "-key", key, "-cert", cert, "-tls1_2", "-cipher", "DHE-RSA-AES128-SHA:@SECLEVEL=0", "-www")
+	if err := server.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = server.Process.Kill(); _ = server.Wait() }()
+	for range 50 {
+		if c, err := net.Dial("tcp", address); err == nil {
+			c.Close()
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	r := start(t)
+	for range 2 {
+		response, err := client(r, func(t *http.Transport) { t.DisableKeepAlives = true }).Get("https://" + address + "/")
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(response.Body)
+		response.Body.Close()
+		if response.StatusCode != 200 || !strings.Contains(string(body), "DHE-RSA-AES128-SHA") {
+			t.Errorf("%d %.200q", response.StatusCode, body)
+		}
+	}
+	for _, e := range r.entries(2) {
+		if e.status != 200 || e.note != "" || !bytes.Contains(e.answer, []byte("DHE-RSA")) {
+			t.Errorf("%+v", e)
 		}
 	}
 }

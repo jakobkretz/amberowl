@@ -23,7 +23,8 @@ const (
 	flagPadded     = 0x8
 	flagPriority   = 0x20
 
-	maxTable = 1 << 20
+	maxTable   = 1 << 16
+	maxStreams = 1000 // from which on promised streams are no longer recorded
 )
 
 // http2 reads the frames of both sides. Streams end in any order.
@@ -172,6 +173,9 @@ func (h *http2) frame(side *frames, isClient bool, kind, flags byte, stream uint
 	if err := side.table.Close(); err != nil {
 		panic(err)
 	}
+	if side.isPush && (side.stream%2 != 0 || h.streams[side.stream] != nil || len(h.streams) >= maxStreams) {
+		return // it may not pass itself off as a request of the client
+	}
 	if isClient || side.isPush {
 		h.requestFields(side.stream, side.fields, now)
 	} else {
@@ -248,6 +252,9 @@ func (h *http2) answerFields(stream uint32, fields []hpack.HeaderField, now time
 func insertFields(head []byte, fields []hpack.HeaderField) []byte {
 	head = head[:len(head)-2]
 	for _, f := range fields {
+		if len(head) >= bodyLimit {
+			break
+		}
 		head = append(head, f.Name+": "+f.Value+"\r\n"...)
 	}
 	return append(head, "\r\n"...)
@@ -271,6 +278,9 @@ func (h *http2) ended(stream uint32, isClient bool, now time.Time) {
 func (h *http2) finish(stream uint32, now time.Time) {
 	e := h.streams[stream]
 	delete(h.streams, stream)
+	if len(e.head) >= bodyLimit || len(e.answerHead) >= bodyLimit {
+		e.notes = append(e.notes, "only the beginning of the headers was recorded")
+	}
 	if e.answerEnd.IsZero() {
 		e.answerEnd = now
 	}

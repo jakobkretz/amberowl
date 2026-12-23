@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"database/sql"
+	"errors"
 	"fmt"
 	"log"
 	"net/url"
@@ -13,12 +14,15 @@ import (
 	"time"
 	"unicode/utf8"
 
-	_ "modernc.org/sqlite"
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 )
 
 const (
-	waiting   = 64  // exchanges that wait for each of the two steps
-	batchSize = 500 // entries stored in one transaction
+	waiting    = 32       // exchanges that wait for each of the two steps
+	batchSize  = 500      // entries stored in one transaction
+	batchBytes = 32 << 20 // from which on no more are added to it
+	busyTries  = 6        // of ten seconds each, while another process writes
 )
 
 // The same tables as in strix/tools/proxy/history_store.py; a test there compares them.
@@ -106,7 +110,7 @@ func openRecorder(path string) (*recorder, error) {
 	for range runtime.NumCPU() {
 		readers.Go(func() {
 			for e := range r.finished {
-				r.rows <- e.row()
+				r.rows <- e.safeRow()
 			}
 		})
 	}
@@ -116,7 +120,7 @@ func openRecorder(path string) (*recorder, error) {
 }
 
 func (r *recorder) session(host string, port int, isTLS bool) *session {
-	s := &session{host: host, port: port, isTLS: isTLS, out: r}
+	s := &session{host: host, port: port, isTLS: isTLS, out: r, answered: make(chan struct{}, 1)}
 	s.reader = &http1{s: s}
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -140,10 +144,12 @@ func (r *recorder) close(limit time.Duration) {
 		open = append(open, s)
 	}
 	r.mu.Unlock()
-	for _, s := range open {
-		s.end(false, noteStopped)
-	}
-	close(r.finished)
+	go func() { // it waits when the disk is slow
+		for _, s := range open {
+			s.end(false, noteStopped)
+		}
+		close(r.finished)
+	}()
 	select {
 	case <-r.stored:
 		if err := r.db.Close(); err != nil {
@@ -159,22 +165,51 @@ func (r *recorder) write() {
 	batch := make([][]any, 0, batchSize)
 	for row := range r.rows {
 		batch = append(batch[:0], row)
+		size := weight(row)
 	fill:
-		for len(batch) < batchSize {
+		for len(batch) < batchSize && size < batchBytes {
 			select {
 			case next, ok := <-r.rows:
 				if !ok {
 					break fill
 				}
 				batch = append(batch, next)
+				size += weight(next)
 			default:
 				break fill
 			}
 		}
-		if err := r.store(batch); err != nil {
+		err := r.store(batch)
+		for try := 1; try < busyTries && isBusy(err); try++ {
+			err = r.store(batch)
+		}
+		if isBusy(err) {
 			log.Printf("Could not record %d requests: %v", len(batch), err)
+		} else if err != nil {
+			// One bad entry must not cost the others.
+			for i := range batch {
+				if err := r.store(batch[i : i+1]); err != nil {
+					log.Printf("Could not record a request: %v", err)
+				}
+			}
 		}
 	}
+}
+
+// weight is about the size of an entry in memory.
+func weight(row []any) int {
+	size := 0
+	for _, value := range row {
+		if b, ok := value.([]byte); ok {
+			size += len(b)
+		}
+	}
+	return size
+}
+
+func isBusy(err error) bool {
+	var problem *sqlite.Error
+	return errors.As(err, &problem) && problem.Code()&0xff == sqlite3.SQLITE_BUSY
 }
 
 func (r *recorder) store(batch [][]any) error {
@@ -194,6 +229,19 @@ func (r *recorder) store(batch [][]any) error {
 		}
 	}
 	return tx.Commit()
+}
+
+// safeRow gives up the answer when it cannot be read, not the entry and not the proxy.
+func (e finished) safeRow() (row []any) {
+	defer func() {
+		if problem := recover(); problem != nil {
+			log.Printf("Could not read an answer of %s: %v", e.host, problem)
+			e.answer, e.trailer = kept{}, nil
+			e.notes = append(e.notes, "the body of the answer could not be read")
+			row = e.row()
+		}
+	}()
+	return e.row()
 }
 
 // row is the exchange as the history holds it. The request is what was sent; the answer

@@ -32,16 +32,21 @@ func message(first byte, masked bool, content []byte) []byte {
 	return out
 }
 
-func TestWebSocketMessages(t *testing.T) {
-	long := bytes.Repeat([]byte("0123456789"), 7000)
+// packer packs messages that refer to the ones before, as permessage-deflate does.
+func packer() func([]byte) []byte {
 	var packed bytes.Buffer
 	z, _ := flate.NewWriter(&packed, flate.BestCompression)
-	pack := func(text []byte) []byte {
+	return func(text []byte) []byte {
 		packed.Reset()
 		_, _ = z.Write(text)
 		_ = z.Flush()
 		return bytes.Clone(packed.Bytes()[:packed.Len()-4])
 	}
+}
+
+func TestWebSocketMessages(t *testing.T) {
+	long := bytes.Repeat([]byte("0123456789"), 7000)
+	pack := packer()
 	var sent []byte
 	sent = append(sent, message(0x01, true, []byte("par"))...) // in two parts, with a ping between
 	sent = append(sent, message(0x89, true, []byte("ping"))...)
