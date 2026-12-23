@@ -42,4 +42,5 @@ New records use [template.md](template.md) and the next free number. A record th
 | [0034](0034-own-search-language-for-traffic.md) | Traffic is searched with amberowl's own filter language | accepted | 2026-12-23 |
 | [0035](0035-a-port-scan-as-a-fixed-check.md) | The fixed checks scan the ports of the hosts the user named | accepted | 2026-12-23 |
 | [0036](0036-mitmproxy-records-the-traffic.md) | mitmproxy records the traffic | superseded by 0038 | 2026-12-23 |
+| [0037](0037-source-code-in-the-fixed-checks.md) | trivy and gitleaks are fixed checks for source code | accepted | 2026-12-24 |
 | [0038](0038-own-proxy-in-go.md) | The recording proxy is amberowl's own, written in Go | accepted | 2026-12-24 |
