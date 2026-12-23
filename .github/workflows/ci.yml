@@ -60,7 +60,8 @@ jobs:
         run: |
           packages="$(uv run --frozen --extra app python -c 'from strix.interface.app_window import _QT_LIBRARIES as names; print(names["apt-get"])')"
           sudo apt-get update -qq
-          # shellcheck disable=SC2086 - several arguments
+          # Several arguments, so no quotes.
+          # shellcheck disable=SC2086
           sudo apt-get -y -qq --no-install-recommends ${packages} xvfb
       - run: uv run --frozen --extra app pytest -q tests/test_app_window.py tests/test_app_link.py tests/test_app_process.py
       - name: The window loads on X11

@@ -254,10 +254,12 @@ def test_a_new_card_does_not_take_the_focus_from_a_question(desk: _Desk) -> None
     desk.show(_approval())
     desk.wait_for_buttons()
     QTest.keyClick(desk.window, Qt.Key.Key_Escape)
-    QTest.qWait(300)
+    desk.until(lambda: not desk.find("agree").property("visible"))
+    # Except on macOS, this presses Quit again, which only asks once more.
     QTest.keyClick(desk.window, Qt.Key.Key_Return)
+    QTest.qWait(50)
     assert desk.decisions == []
-    assert not desk.find("agree").property("visible")
+    assert desk.exits == []
 
 
 def test_a_lost_answer_is_shown_after_its_card_is_gone(desk: _Desk) -> None:
