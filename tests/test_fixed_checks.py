@@ -9,6 +9,7 @@ import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
@@ -17,7 +18,7 @@ import pytest
 from strix.core.checks import FixedChecks, fixed_checks_wanted, set_current_checks, tls, web
 from strix.core.checks.findings import LANGUAGES, TEMPLATES, build
 from strix.core.checks.probe import probe_sandbox_files
-from strix.core.nuclei_config import configure_nuclei, nuclei_settings
+from strix.core.nuclei_config import _MARK, configure_nuclei, nuclei_settings
 from strix.core.scope_policy import ScopePolicy
 from strix.report.cvss_rating import validate_rationale
 from strix.tools.coverage import tools as coverage
@@ -28,7 +29,6 @@ from tests.test_cvss4 import _resumable_run, cli_main
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
-    from pathlib import Path
 
 SITE = "https://shop.example.com"
 SAFE = [
@@ -610,6 +610,12 @@ def test_nuclei_uses_no_public_callback_server() -> None:
         'interactsh-server: "oast.corp.example"',
         'interactsh-token: "t"',
     ]
+
+
+def test_the_image_does_not_look_as_if_the_settings_were_written() -> None:
+    # configure_nuclei skips a file with its mark: public callback servers would stay on.
+    image = Path(__file__).parents[1] / "containers" / "Dockerfile.fork"
+    assert _MARK not in image.read_text(encoding="utf-8")
 
 
 async def test_a_sandbox_without_nuclei_does_not_stop_the_scan(
