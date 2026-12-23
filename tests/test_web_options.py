@@ -122,7 +122,14 @@ async def test_a_failed_start_leaves_no_secret_and_no_option_behind(
     assert len(_saved()) == 1
 
 
-async def test_changes_only_reaches_the_scan(page: _Start, tmp_path: Path) -> None:
+async def test_changes_only_reaches_the_scan(
+    monkeypatch: pytest.MonkeyPatch,
+    page: _Start,
+    tmp_path: Path,
+) -> None:
+    # In a pull request, GitHub names what to compare with.
+    for name in ("GITHUB_BASE_REF", "GITHUB_EVENT_PATH"):
+        monkeypatch.delenv(name, raising=False)
     code = tmp_path / "code"
     code.mkdir()
     (tmp_path / "plain").mkdir()
