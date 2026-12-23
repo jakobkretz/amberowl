@@ -388,7 +388,7 @@ def _former_app(
     [
         ("pipx", True, True, [sys.executable, "-I", "-m", "pip", "uninstall"]),
         ("pipx", False, True, ["uv", "pip", "uninstall", "--python", sys.executable]),
-        ("pipx", False, False, ["pipx", "runpip", Path(sys.prefix).name, "uninstall"]),
+        ("pipx", False, False, ["pipx", "runpip", "amberowl", "uninstall"]),
         ("uv", False, True, ["uv", "pip", "uninstall", "--python", sys.executable]),
     ],
 )
