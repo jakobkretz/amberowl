@@ -224,19 +224,27 @@ def _transient_model_retry_delay(attempt: int) -> float:
 
 async def _salvage_stream_to_session(
     session: Session,
-    pre_run_items: list[Any],
+    pre_run_items: list[Any] | None,
+    input_data: Any,
     stream: Any,
     agent_id: str,
 ) -> None:
-    """Persist a crashed run's full history so a revived agent loses no context."""
-    if stream is None:
+    """Persist a crashed run's full history so a revived agent loses no context.
+
+    ``pre_run_items`` is None when the session could not be read before the run:
+    it then keeps what the SDK saved.
+    """
+    if stream is None or pre_run_items is None:
         return
     try:
-        replay = list(stream.to_input_list())
+        # The stream's input holds the session history too, once the run has loaded it.
+        known = len(ItemHelpers.input_to_new_input_list(stream.input))
+        produced = list(stream.to_input_list())[known:]
+        given = ItemHelpers.input_to_new_input_list(input_data)
     except Exception:
         logger.exception("could not build salvage history for %s", agent_id)
         return
-    desired = list(pre_run_items) + replay
+    desired = [*pre_run_items, *given, *produced]
     if len(desired) <= len(pre_run_items):
         return
     try:
@@ -842,7 +850,7 @@ async def _run_cycle(  # noqa: PLR0912, PLR0915
     request_log.set_retry_attempt(0)
     while True:
         stream: Any = None
-        pre_run_items: list[Any] = []
+        pre_run_items: list[Any] | None = None
         epoch = coordinator.resume_epoch
         try:
             await coordinator.mark_running(agent_id)
@@ -997,7 +1005,9 @@ async def _run_cycle(  # noqa: PLR0912, PLR0915
                     input_data = []
                 continue
             if session is not None:
-                await _salvage_stream_to_session(session, pre_run_items, stream, agent_id)
+                await _salvage_stream_to_session(
+                    session, pre_run_items, input_data, stream, agent_id
+                )
             if isinstance(exc, ProviderRefusalError):
                 logger.warning("agent %s refused by the model provider: %s", agent_id, exc)
                 await coordinator.set_status(
