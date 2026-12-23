@@ -151,9 +151,10 @@ class _Desk:
         QTest.qWait(20)
 
 
-@pytest.fixture(scope="module")
+@pytest.fixture(scope="session")
 def application() -> Any:
-    return window_module._application()
+    # One for each process: the start page has its tests in another file.
+    return QCoreApplication.instance() or window_module._application()
 
 
 @pytest.fixture
