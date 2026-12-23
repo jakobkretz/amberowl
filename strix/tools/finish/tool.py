@@ -22,7 +22,7 @@ _FOLLOW_UP_LISTED = 30
 
 # Root agents already told that the fixed checks still run.
 _CHECKS_REMINDED: set[str] = set()
-_CHECKS_WAIT_SECONDS = 40.0
+_CHECKS_WAIT_SECONDS = 20.0
 
 
 def _follow_up_reminder(agent_id: str) -> dict[str, Any] | None:
@@ -69,13 +69,14 @@ async def _fixed_checks_running(agent_id: str, *, refuse: bool) -> dict[str, Any
         await checks.stop()
         return None
     _CHECKS_REMINDED.add(agent_id)
+    checks.announce_end()
     return {
         "success": False,
         "scan_completed": False,
         "error": (
-            "The fixed checks of this scan are still running and will send their results as a "
-            "message. Use the time for open coverage rows, or wait for messages. Calling "
-            "finish_scan again ends them without a result."
+            "The fixed checks of this scan are still running. A message comes when they are "
+            "done. Use the time for open coverage rows, or wait with wait_for_agents. Calling "
+            "finish_scan before that message ends them without a result."
         ),
     }
 

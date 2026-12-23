@@ -300,7 +300,8 @@ def file_finding(
 ) -> str:
     """File the finding, or update ``report_id`` when this scan filed it before."""
     fields = build(name, facts, target, version=version, language=language)
-    if report_id and any(r.get("id") == report_id for r in state.vulnerability_reports):
+    own = {r.get("id") for r in state.vulnerability_reports if r.get("agent_name") == REPORTER}
+    if report_id in own:
         state.update_vulnerability_report(
             report_id,
             {key: fields[key] for key in ("description", "technical_analysis", "evidence")},

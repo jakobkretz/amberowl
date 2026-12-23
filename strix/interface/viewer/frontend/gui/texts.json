@@ -142,7 +142,7 @@
     {
       "name": "new",
       "label": "New",
-      "hint": "Fixed checks of headers, cookies, CORS, TLS and exposed files run beside the agents, at no model cost."
+      "hint": "Fixed basic checks run beside the agents, at no model cost."
     },
     {
       "name": "classic",

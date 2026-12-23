@@ -55,8 +55,15 @@ def fetch(url, method, headers):
     try:
         conn.request(method, path, headers={"User-Agent": JOB["agent"], "Accept": "*/*", **headers})
         reply = conn.getresponse()
-        body = reply.read(LIMIT).decode("utf-8", "replace")
-        return {"url": url, "status": reply.status, "headers": reply.getheaders(), "body": body}
+        # The socket timeout starts again with every byte, so a slow body needs its own end.
+        body, end = b"", time.monotonic() + 10
+        while len(body) < LIMIT and time.monotonic() < end:
+            part = reply.read1(LIMIT - len(body))
+            if not part:
+                break
+            body += part
+        text = body.decode("utf-8", "replace")
+        return {"url": url, "status": reply.status, "headers": reply.getheaders(), "body": text}
     finally:
         conn.close()
 

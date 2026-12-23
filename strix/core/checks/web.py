@@ -10,7 +10,7 @@ import json
 import re
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 
 
 if TYPE_CHECKING:
@@ -27,7 +27,12 @@ _STANDARD_FILES = (
     "/v3/api-docs",
 )
 _MAX_TEXT = 160
-_LOCAL_NAMES = frozenset({"localhost", "host.docker.internal"})
+_MARKUP = str.maketrans("<>[]`", "()()'")
+_COOKIE_NAME = re.compile(r"[A-Za-z0-9!#$%&'*+.^_|~-]{1,80}")
+_MAX_COOKIES = 50
+_LOCAL_ENDINGS = (".localhost", ".test", ".local", ".internal", ".lan", ".home.arpa")
+# Nobody listens on the port, or a firewall drops the connection.
+_CLOSED = frozenset({"ConnectionRefusedError", "TimeoutError"})
 
 
 @dataclass(frozen=True)
@@ -80,19 +85,21 @@ class CheckResult:
 def clean(text: Any, limit: int = _MAX_TEXT) -> str:
     """Text of the target as one short printable line, without markup of ours."""
     line = "".join(ch if ch.isprintable() else " " for ch in str(text))
-    line = " ".join(line.replace("<", "(").replace(">", ")").replace("`", "'").split())
+    line = " ".join(line.translate(_MARKUP).split())
     return line if len(line) <= limit else f"{line[: limit - 3]}..."
+
+
+def bracketed(host: str) -> str:
+    return f"[{host}]" if ":" in host else host
 
 
 def is_local(host: str) -> bool:
     """Whether ``host`` is this computer or a private address."""
     name = host.lower().strip("[]")
-    if name in _LOCAL_NAMES or name.endswith((".localhost", ".test", ".local")):
-        return True
     try:
         return not ipaddress.ip_address(name).is_global
     except ValueError:
-        return False
+        return "." not in name or name.endswith(_LOCAL_ENDINGS)
 
 
 def requests_for(url: str, *, plain_http: bool) -> list[dict[str, Any]]:
@@ -101,12 +108,12 @@ def requests_for(url: str, *, plain_http: bool) -> list[dict[str, Any]]:
     origin = f"{parts.scheme}://{parts.netloc}"
     requests: list[dict[str, Any]] = [
         {"url": url, "follow": True},
-        {"url": url, "headers": {"Origin": FOREIGN_ORIGIN}},
-        {"url": url, "headers": {"Origin": "null"}},
+        {"url": url, "follow": True, "headers": {"Origin": FOREIGN_ORIGIN}},
+        {"url": url, "follow": True, "headers": {"Origin": "null"}},
         *({"url": f"{origin}{path}"} for path in _STANDARD_FILES),
     ]
     if plain_http:
-        requests.append({"url": f"http://{parts.hostname}/"})
+        requests.append({"url": f"http://{bracketed(parts.hostname or '')}/"})
     return requests
 
 
@@ -121,14 +128,42 @@ def _failure(answer: Mapping[str, Any]) -> str:
     return ""
 
 
-def _headers(asset: str, page: Mapping[str, Any]) -> CheckResult:
-    result = CheckResult(HEADERS, asset)
+def redirect_of(page: Mapping[str, Any]) -> str:
+    """Where the start page leads when that is another origin, else ""."""
+    if _failure(page) or not 300 <= page["status"] < 400:
+        return ""
+    return urljoin(str(page.get("url") or ""), _header(page, "location"))
+
+
+def _unusable(result: CheckResult, page: Mapping[str, Any]) -> bool:
+    """Whether ``page`` says nothing about the site, noted in ``result``."""
     if reason := _failure(page):
         result.status, result.reason = "failed", reason
-        return result
-    if 300 <= page["status"] < 400:
+    elif page["status"] in {401, 403} or page["status"] >= 500:
+        # A login, a firewall or an error page, not the application.
+        result.status = "failed"
+        result.reason = f"the start page answered {page['status']}"
+    elif 300 <= page["status"] < 400:
         result.status = "not_applicable"
-        result.reason = f"redirects to another site: {clean(_header(page, 'location'))}"
+        result.reason = f"redirects to another origin: {_without_query(redirect_of(page))}"
+    else:
+        return False
+    return True
+
+
+def _without_query(url: str) -> str:
+    # It can carry a token.
+    return clean(url.partition("?")[0].partition("#")[0])
+
+
+def _headers(asset: str, page: Mapping[str, Any]) -> CheckResult:
+    result = CheckResult(HEADERS, asset)
+    if _unusable(result, page):
+        target = redirect_of(page)
+        if target and urlsplit(target).hostname != urlsplit(asset).hostname:
+            result.leads.append(
+                f"the start page leads to {_without_query(target)}, which was not checked"
+            )
         return result
     policy = _header(page, "content-security-policy")
     found = {
@@ -156,8 +191,7 @@ def _headers(asset: str, page: Mapping[str, Any]) -> CheckResult:
 
 def _cookies(asset: str, page: Mapping[str, Any]) -> CheckResult:
     result = CheckResult(COOKIES, asset)
-    if reason := _failure(page):
-        result.status, result.reason = "failed", reason
+    if _unusable(result, page):
         return result
     sets = [
         str(value)
@@ -165,10 +199,13 @@ def _cookies(asset: str, page: Mapping[str, Any]) -> CheckResult:
         for key, value in headers
         if str(key).lower() == "set-cookie"
     ]
-    for cookie in sets:
+    for cookie in sets[:_MAX_COOKIES]:
         head, *attributes = cookie.split(";")
         # The name only: the value can be a session.
-        name = clean(head.partition("=")[0], 80)
+        name, equals, _value = head.strip().partition("=")
+        if not equals or not _COOKIE_NAME.fullmatch(name):
+            # Without a name the text is the value. Anything else is no name but a message.
+            name = "(invalid name)"
         flags = {part.partition("=")[0].strip().lower() for part in attributes}
         wanted = ["httponly", "samesite", *(["secure"] if asset.startswith("https:") else [])]
         missing = [flag for flag in wanted if flag not in flags]
@@ -180,11 +217,18 @@ def _cookies(asset: str, page: Mapping[str, Any]) -> CheckResult:
     return result
 
 
-def _cors(asset: str, foreign: Mapping[str, Any], null: Mapping[str, Any]) -> CheckResult:
+def _cors(
+    asset: str, page: Mapping[str, Any], foreign: Mapping[str, Any], null: Mapping[str, Any]
+) -> CheckResult:
     result = CheckResult(CORS, asset)
-    if reason := _failure(foreign) or _failure(null):
-        result.status, result.reason = "failed", reason
+    if _unusable(result, page):
         return result
+    for answer in (foreign, null):
+        # A 403 is fine here: the server refuses the origin.
+        if _failure(answer) or answer["status"] >= 500:
+            result.status = "failed"
+            result.reason = _failure(answer) or f"an answer with status {answer['status']}"
+            return result
     for label, sent, answer in (
         ("a foreign origin", FOREIGN_ORIGIN, foreign),
         ("the origin null", "null", null),
@@ -203,7 +247,7 @@ def _cors(asset: str, foreign: Mapping[str, Any], null: Mapping[str, Any]) -> Ch
 def _is_api_description(body: str) -> bool:
     try:
         document = json.loads(body)
-    except ValueError:
+    except (ValueError, RecursionError):
         # A long description is cut off by the read limit.
         return re.match(r'\s*\{\s*"(?:openapi|swagger)"\s*:', body) is not None
     return isinstance(document, dict) and ("openapi" in document or "swagger" in document)
@@ -220,25 +264,37 @@ def _exposed(path: str, body: str) -> str:
     return ""
 
 
-def _files(asset: str, answers: list[Mapping[str, Any]]) -> CheckResult:
+def _file_failure(answer: Mapping[str, Any]) -> str:
+    if reason := _failure(answer):
+        return reason
+    status = answer["status"]
+    return f"an answer with status {status}" if status >= 500 else ""
+
+
+def _files(asset: str, page: Mapping[str, Any], answers: list[Mapping[str, Any]]) -> CheckResult:
     result = CheckResult(FILES, asset)
-    failed = [reason for answer in answers if (reason := _failure(answer))]
+    if not _failure(page) and page["status"] in {401, 403} and _unusable(result, page):
+        return result
+    failed = [reason for answer in answers if (reason := _file_failure(answer))]
     if failed:
         result.status = "failed" if len(failed) == len(answers) else "partial"
         result.reason = failed[0]
     for path, answer in zip(_STANDARD_FILES, answers, strict=True):
-        if _failure(answer):
+        if _file_failure(answer):
+            continue
+        if answer["status"] in {401, 403}:
+            result.observations[path] = f"refused ({answer['status']})"
             continue
         body = str(answer["body"]) if answer["status"] == 200 else ""
         if what := _exposed(path, body):
             result.observations[path] = what
             result.leads.append(f"{path}: {what}")
-        elif path == "/robots.txt" and re.search(r"(?im)^\s*(user-agent|disallow)\s*:", body):
-            paths = sorted(set(re.findall(r"(?im)^\s*disallow\s*:\s*(\S+)", body)))
+        elif path == "/robots.txt" and re.search(r"(?im)^[ \t]*(user-agent|disallow)[ \t]*:", body):
+            paths = sorted(set(re.findall(r"(?im)^[ \t]*disallow[ \t]*:[ \t]*(\S+)", body)))
             listed = clean(", ".join(paths[:20]), 400) or "nothing"
             result.observations[path] = f"names {listed}"
         elif path.endswith("security.txt"):
-            present = re.search(r"(?im)^\s*contact\s*:", body) is not None
+            present = re.search(r"(?im)^[ \t]*contact[ \t]*:", body) is not None
             result.observations[path] = "present" if present else "missing"
         else:
             result.observations[path] = "not found"
@@ -251,16 +307,16 @@ def _plain_http(asset: str, answer: Mapping[str, Any] | None, reason: str) -> Ch
         result.status, result.reason = "not_applicable", reason
         return result
     if failure := _failure(answer):
-        if failure.startswith("the target answered"):
-            result.status, result.reason = "failed", failure
-        else:
+        if failure in _CLOSED:
             result.observations["http"] = "not reachable"
+        else:
+            result.status, result.reason = "failed", failure
         return result
     location = _header(answer, "location")
     if 200 <= answer["status"] < 300:
         result.observations["http"] = "serves content"
-        host = urlsplit(asset).hostname
-        result.findings["plain_http"] = [f"http://{host}/ answers {answer['status']}"]
+        host = urlsplit(asset).hostname or ""
+        result.findings["plain_http"] = [f"http://{bracketed(host)}/ answers {answer['status']}"]
     elif 300 <= answer["status"] < 400 and location.lower().startswith("https:"):
         result.observations["http"] = "redirects to HTTPS"
     else:
@@ -278,7 +334,7 @@ def evaluate(
     return [
         _headers(asset, page),
         _cookies(asset, page),
-        _cors(asset, foreign, null),
-        _files(asset, list(files)),
+        _cors(asset, page, foreign, null),
+        _files(asset, page, list(files)),
         _plain_http(asset, plain[0] if plain else None, plain_http_reason),
     ]

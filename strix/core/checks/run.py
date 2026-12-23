@@ -53,7 +53,10 @@ _PROCESS_TAG = "fixed-checks"
 _CAIDO = ["127.0.0.1", 48080]
 _PAUSE = 0.1
 _PROBE_SECONDS = 150
-_FINISHED = frozenset({"done", "skipped", "not_applicable"})
+_REAP_SECONDS = 10.0
+_FINISHED = frozenset({"done", "not_applicable"})
+_SPECS = {spec.id: spec for spec in (*web.WEB_CHECKS, tls.TLS)}
+_MAX_OPEN_POINTS = 20
 _MAX_LINES = 40
 
 _current: FixedChecks | None = None
@@ -109,7 +112,7 @@ class FixedChecks:
         record_coverage: bool = True,
     ) -> None:
         self._session = session
-        self._urls = urls
+        self._urls = [_without_login(url) for url in urls]
         self._mode = mode
         self._path = run_dir / CHECKS_FILENAME
         self._report_state = report_state
@@ -127,6 +130,8 @@ class FixedChecks:
         self._web_done = asyncio.Event()
         self._send: Callable[[str], Awaitable[Any]] | None = None
         self._unsent: list[str] = []
+        self._finalized = False
+        self._announce = False
         self._load()
 
     # What an earlier part of the same scan already did.
@@ -137,10 +142,29 @@ class FixedChecks:
             return
         if not isinstance(stored, dict):
             return
-        document: dict[str, Any] = stored
-        for entry in document.get("checks") or []:
-            self._results[(entry["asset"], entry["id"])] = entry
-        self._filed = dict(document.get("filed") or {})
+        filed, checks = stored.get("filed"), stored.get("checks")
+        for name, known in (filed if isinstance(filed, dict) else {}).items():
+            if name in TEMPLATES and isinstance(known, dict):
+                self._filed[name] = known
+        # Results of other settings or an older version do not count for this run.
+        same = stored.get("fingerprint") == _fingerprint(self._settings)
+        origins = {_place(url)[0]: _place(url)[1] for url in self._urls}
+        for entry in checks if same and isinstance(checks, list) else []:
+            result = _stored_result(entry)
+            if result is None:
+                continue
+            asset = result.asset
+            if asset not in origins:
+                host = _place(asset)[1]
+                if host not in origins.values() or asset != _https_origin(host):
+                    continue
+                # The HTTPS side of an http:// target, see _follow_to_https.
+                origins[asset] = host
+                self._urls.append(f"{asset}/")
+            self._results[(asset, result.spec.id)] = {
+                **result.to_json(),
+                "reported": entry.get("reported") is True,
+            }
 
     def _save(self) -> None:
         document = {
@@ -168,22 +192,47 @@ class FixedChecks:
 
     async def _run(self) -> None:
         try:
+            # _web can add the HTTPS side of a target to the list.
             for url in self._urls:
-                await self._web(url)
+                await self._guarded(self._web(url), url, web.WEB_CHECKS)
             self._file(final=False)
             self._save()
             self._web_done.set()
             await self._flush()
             for url in self._urls:
-                await self._tls(url)
-            self._file(final=True)
-            self._save()
-            await self._flush()
+                await self._guarded(self._tls(url), url, (tls.TLS,))
+            self._close("not run")
         except Exception:
             # Secondary to the scan: the agents go on without them.
             logger.exception("the fixed checks failed")
+            with contextlib.suppress(Exception):
+                self._close("an error in the check")
         finally:
             self._web_done.set()
+        if self._announce:
+            self._unsent = self._unsent or ["- all checks are done, nothing more to confirm"]
+        with contextlib.suppress(Exception):
+            await self._flush()
+
+    async def _guarded(self, check: Awaitable[None], url: str, specs: Iterable[CheckSpec]) -> None:
+        """An answer that breaks a check must not take the others with it."""
+        try:
+            await check
+        except Exception:
+            logger.exception("a fixed check failed")
+            self._note_all(_place(url)[0], specs, "failed", "an error in the check")
+
+    def _close(self, reason: str) -> None:
+        """Give every check without a result one that says so, then file and save."""
+        for url in self._urls:
+            asset = _place(url)[0]
+            specs = [*web.WEB_CHECKS, *([tls.TLS] if asset.startswith("https:") else [])]
+            for spec in specs:
+                if (asset, spec.id) not in self._results:
+                    self._note(web.CheckResult(spec, asset, status="failed", reason=reason))
+        self._file(final=True)
+        self._save()
+        self._finalized = True
 
     async def _exec(self, argv: list[str], seconds: int) -> tuple[str, int]:
         command = tag_command(shlex.join(argv), "sh", _PROCESS_TAG)
@@ -234,6 +283,18 @@ class FixedChecks:
             return
         for result in web.evaluate(asset, answers, plain_http_reason=reason):
             self._note(result)
+        self._follow_to_https(asset, host, web.redirect_of(answers[0]))
+
+    def _follow_to_https(self, asset: str, host: str, target: str) -> None:
+        """Check https://host too when http://host only leads there."""
+        origin = _https_origin(host)
+        if (
+            asset.startswith("http:")
+            and target
+            and _place(target)[0] == origin
+            and all(_place(url)[0] != origin for url in self._urls)
+        ):
+            self._urls.append(f"{origin}/")
 
     async def _tls(self, url: str) -> None:
         asset, host, port = _place(url)
@@ -311,6 +372,9 @@ class FixedChecks:
             parts.append(f"Not checked: {entry['reason']}.")
         else:
             outcome = "reported" if filed else "no_issue_found"
+        if len(open_points) > _MAX_OPEN_POINTS:
+            more = len(open_points) - _MAX_OPEN_POINTS
+            open_points = [*open_points[:_MAX_OPEN_POINTS], f"and {more} more"]
         if open_points:
             parts.append(f"To confirm: {'; '.join(open_points)}.")
         seen = "; ".join(f"{name}: {value}" for name, value in entry["observations"].items())
@@ -395,19 +459,68 @@ class FixedChecks:
 
     async def stop(self) -> None:
         """End what still runs. Its checks stay without a result, never with a clean one."""
-        if self._task is None or self._task.done():
+        if self._task is None or self._finalized:
             return
         self._task.cancel()
         await asyncio.wait({self._task}, timeout=5)
-        await reap_agent_processes(self._session, _PROCESS_TAG)
-        for url in self._urls:
-            asset = _place(url)[0]
-            specs = [*web.WEB_CHECKS, *([tls.TLS] if asset.startswith("https:") else [])]
-            for spec in specs:
-                if (asset, spec.id) not in self._results:
-                    self._note_all(asset, (spec,), "failed", "the scan was stopped before")
-        self._file(final=True)
-        self._save()
+        self._close("the scan was stopped before")
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(
+                reap_agent_processes(self._session, _PROCESS_TAG), timeout=_REAP_SECONDS
+            )
+
+    @property
+    def running(self) -> bool:
+        return self._task is not None and not self._task.done()
+
+    def announce_end(self) -> None:
+        """Send a message when the checks end, even without anything to report."""
+        self._announce = True
+
+
+def _without_login(url: str) -> str:
+    """``url`` without a user name and password, which would end up in the results."""
+    parts = urlsplit(url)
+    return parts._replace(netloc=parts.netloc.rpartition("@")[2]).geturl()
+
+
+def _is_plain(fact: str) -> bool:
+    return fact.isprintable() and len(fact) < 400 and not set(fact) & set("<>`")
+
+
+def _stored_result(entry: Any) -> CheckResult | None:
+    """A result of ``checks.json``. The file may be damaged or come from someone else."""
+    try:
+        findings = {
+            name: [str(fact) for fact in entry["findings"][name]]
+            for name in TEMPLATES
+            if name in entry["findings"]
+        }
+        result = web.CheckResult(
+            _SPECS[entry["id"]],
+            entry["asset"],
+            status=entry["status"],
+            reason=web.clean(entry["reason"], 400),
+            observations={
+                web.clean(name): web.clean(value, 400)
+                for name, value in entry["observations"].items()
+            },
+            leads=[web.clean(lead, 400) for lead in entry["leads"]],
+            findings=findings,
+        )
+        # Every fact names the origin or its HTTP side first.
+        starts = (result.asset, "http://" + result.asset.partition("://")[2])
+        facts = [fact for listed in findings.values() for fact in listed]
+        good = all(fact.startswith(starts) and _is_plain(fact) for fact in facts)
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return None
+    return (
+        result if good and result.status in {*_FINISHED, "failed", "partial", "skipped"} else None
+    )
+
+
+def _https_origin(host: str) -> str:
+    return f"https://{web.bracketed(host)}"
 
 
 def _place(url: str) -> tuple[str, str, int]:
@@ -417,5 +530,8 @@ def _place(url: str) -> tuple[str, str, int]:
     host = (parts.hostname or "").lower()
     standard = 443 if scheme == "https" else 80
     port = parts.port or standard
-    name = f"[{host}]" if ":" in host else host
-    return f"{scheme}://{name}" + (f":{port}" if port != standard else ""), host, port
+    return (
+        f"{scheme}://{web.bracketed(host)}" + (f":{port}" if port != standard else ""),
+        host,
+        port,
+    )

@@ -139,7 +139,7 @@ strix (--target <target> | --target-list <path>) [options]
   without model costs: security headers, cookie attributes, CORS, exposed standard files,
   the redirect to HTTPS, and TLS protocols and certificate. `standard` adds known TLS
   weaknesses, `deep` also ciphers and key exchange. They look at the start page without a
-  login, keep to `--hard-scope`, use at most half of `--rate-limit` (TLS then runs its short
+  login (and at `https://` of the same host when an `http://` target leads there), keep to `--hard-scope`, use at most half of `--rate-limit` (TLS then runs its short
   set only), and store their results in `checks.json`. `classic` leaves them out. A
   `--retest` and a scan limited to code changes run without them. `--resume` keeps the
   run's choice (`classic` for runs from before this option).

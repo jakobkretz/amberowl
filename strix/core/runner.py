@@ -605,7 +605,6 @@ async def run_strix_scan(
         return path
 
     configure_spill_writer(_spill_to_workspace)
-    await configure_nuclei(sandbox_session)
 
     sessions_to_close: list[SQLiteSession] = []
     mcp_registry: McpRegistry | None = None
@@ -613,6 +612,7 @@ async def run_strix_scan(
     set_current_checks(None)
 
     try:
+        await configure_nuclei(sandbox_session)
         targets = scan_config.get("targets") or []
         scan_mode = str(scan_config.get("scan_mode") or "deep")
         is_whitebox = has_source_targets(targets)

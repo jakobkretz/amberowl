@@ -14,7 +14,7 @@ Which standard tests a scan ran was up to the agents. Two scans of the same targ
 
 - what the output proves by itself is filed as a finding from a fixed template, with a fixed CVSS vector;
 - what needs judgement becomes a coverage row and one short message to the root agent;
-- everything is stored in `checks.json`, sorted, with a fingerprint of what decides about the results. Only its block `run` differs between two equal runs.
+- everything is stored in `checks.json`, sorted, with a fingerprint of what decides about the results. Two equal runs differ only in the blocks `run` (time) and `filed` (numbers of the findings).
 
 A check that was blocked, timed out or stopped is never reported as clean. `--checks classic` leaves the checks out, so that both ways can be compared. A re-test, a scan of code changes and a resumed scan from before this change run without them.
 
