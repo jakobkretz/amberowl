@@ -157,7 +157,7 @@ def test_a_known_flaw_is_one_lead_per_library() -> None:
     assert (result.status, len(result.leads)) == ("done", 1)
     assert result.observations["jquery"] == "1.8.1"
     assert "(high): CVE-2012-6708, CVE-2020-11022, fixed in 3.5.0" in result.leads[0]
-    assert "cdn.example.net" in result.leads[0]
+    assert result.leads[0].endswith(" loaded from https://cdn.example.net/jquery-1.8.1.min.js")
 
 
 def test_a_flaw_without_a_fix_names_no_version() -> None:
