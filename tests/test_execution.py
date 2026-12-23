@@ -855,9 +855,17 @@ async def test_salvage_stream_to_session_preserves_full_history(tmp_path: Any) -
     stored = [cast("dict[str, Any]", i) for i in await session.get_items()]
     assert [i["content"] for i in stored][2:] == ["recon turn 2", "go on"]
 
+    # A message that came in while the run was going is only in the session: keep it.
+    before = list(await session.get_items())
+    await session.add_items([{"role": "user", "content": "stop at /admin"}])
+    late = _SalvageStream(before, [{"role": "assistant", "content": "recon turn 3"}])
+    await execution._salvage_stream_to_session(session, before, [], late, "child")
+    stored = [cast("dict[str, Any]", i) for i in await session.get_items()]
+    assert [i["content"] for i in stored][4:] == ["recon turn 3", "stop at /admin"]
+
     # The history could not be read before the run: never replace it with less.
     await execution._salvage_stream_to_session(session, None, [], early, "child")
-    assert len(await session.get_items()) == 4
+    assert len(await session.get_items()) == 6
     session.close()
 
 
