@@ -159,7 +159,7 @@ For CI and scripts add `-n` (headless): exit code `2` means findings at the gate
 
 ### Deeper Testing
 
-- **Multi-Identity Authorization Testing** - `diff_replay` replays captured requests as every other identity (and anonymously), compares the response content and flags IDOR/BOLA and partial leaks of the owner's data, with results in `authz_matrix.json`. An agent that closes an authorization check as safe without it is reminded once, with the captured requests to use; the same goes for injection checks and `probe_anomalies`
+- **Multi-Identity Authorization Testing** - `diff_replay` replays captured requests as every other identity (and anonymously), compares the response content and flags IDOR/BOLA and partial leaks of the owner's data, with results in `authz_matrix.json`. A comparison with only a visitor without a login is marked as such and asks for a second user. An agent that closes an authorization check as safe without comparing two users is reminded once, with the captured requests to use; the same goes for injection checks and `probe_anomalies`
 - **Who May Write?** - an agent that stores a test payload in the target and closes the check as safe is asked once per surface whether that write should have been allowed, so a missing permission check found on the way is reported too
 - **Anomaly Probing** - `probe_anomalies` mutates each input of a captured request (quotes, template markers, type flips, boundaries, duplicates) against a repeated baseline, keeps only signals that reproduce, and stops at a WAF block page (`anomalies.json`)
 - **Business-Logic Invariants** - agents record the app's rules (ownership, role gates, step order, single use, ...) and work through the ways each kind of rule usually breaks (`app_model.json`)
