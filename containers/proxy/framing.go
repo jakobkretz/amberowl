@@ -21,7 +21,7 @@ const (
 // framing finds the end of an HTTP/1 body in bytes that arrive in any pieces.
 type framing struct {
 	kind framingKind
-	left int64 // of the body, or of the current chunk
+	left int // of the body, or of the current chunk
 	done bool
 	// clear says that no two programs should disagree about where the message ends.
 	clear bool
@@ -54,9 +54,9 @@ func (f *framing) take(p []byte, content func([]byte)) int {
 		content(p)
 		return len(p)
 	case fixedLength:
-		n := int(min(int64(len(p)), f.left))
+		n := min(len(p), f.left)
 		content(p[:n])
-		f.left -= int64(n)
+		f.left -= n
 		f.done = f.left == 0
 		return n
 	}
@@ -67,10 +67,10 @@ func (f *framing) take(p []byte, content func([]byte)) int {
 			return len(p)
 		}
 		if f.state == chunkData {
-			n := int(min(int64(len(p)-used), f.left))
+			n := min(len(p)-used, f.left)
 			content(p[used : used+n])
 			used += n
-			if f.left -= int64(n); f.left == 0 {
+			if f.left -= n; f.left == 0 {
 				f.state = chunkEnd
 			}
 			continue
@@ -105,14 +105,14 @@ func (f *framing) endOfLine(line []byte) {
 		}
 	case chunkSize:
 		size, _, _ := strings.Cut(text, ";")
-		n, err := strconv.ParseInt(strings.TrimSpace(size), 16, 64)
+		n, err := strconv.ParseInt(strings.TrimSpace(size), 16, strconv.IntSize)
 		switch {
 		case err != nil || n < 0:
 			f.kind = untilClose
 		case n == 0:
 			f.state = chunkTrailer
 		default:
-			f.left, f.state = n, chunkData
+			f.left, f.state = int(n), chunkData
 		}
 	}
 }
@@ -160,11 +160,11 @@ func hasToken(values []string, token string) bool {
 }
 
 // lengthOf reads Content-Length; ok is false when there is none that can be used.
-func lengthOf(lengths []string) (n int64, ok bool) {
+func lengthOf(lengths []string) (n int, ok bool) {
 	if len(lengths) == 0 {
 		return 0, false
 	}
-	n, err := strconv.ParseInt(lengths[0], 10, 64)
+	n, err := strconv.Atoi(lengths[0])
 	return n, err == nil && n >= 0 && lengths[0][0] != '+'
 }
 
