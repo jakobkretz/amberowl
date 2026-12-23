@@ -254,6 +254,21 @@ async def test_no_hint_when_the_surface_was_already_replayed(
     )
 
 
+@pytest.mark.parametrize(
+    ("identities", "hinted"), [(["anonymous"], True), (["bob", "anonymous"], False)]
+)
+async def test_a_check_without_a_second_user_does_not_count_as_tested(
+    monkeypatch: pytest.MonkeyPatch, identities: list[str], hinted: bool
+) -> None:
+    entry = {
+        "url": "https://shop.test/api/orders/7",
+        "verdict": "enforced",
+        "results": [{"identity": name, "access": "denied"} for name in identities],
+    }
+    monkeypatch.setattr(replay_hint, "get_authz_matrix", lambda: [entry])
+    assert ("hint" in await _close(_Requests(ORDERS))) is hinted
+
+
 async def test_the_hint_comes_once_per_agent() -> None:
     assert "hint" in await _close(_Requests(ORDERS))
     assert "hint" not in await _close(_Requests(ORDERS), surface="GET /api/orders/7")
