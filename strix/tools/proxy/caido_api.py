@@ -379,16 +379,26 @@ async def _uninterrupted[T](call: Awaitable[T]) -> T:
         raise
 
 
+# Signs of a request that may reach the target as two: an encoded line break, another
+# request in the body, or a header that decides where a request ends.
+_MAY_SPLIT_RE = re.compile(
+    rb"%(?:25)*(?:0|u000)[ad]|%(?:25)*e5%(?:25)*98%(?:25)*8[ad]"
+    rb"|\sHTTP/\d.*\sHTTP/\d|transfer.?encoding|^(?:upgrade|expect)[ \t]*:",
+    re.IGNORECASE | re.MULTILINE | re.DOTALL,
+)
+
+
 def _may_close(raw: bytes) -> bool:
     """Whether Caido may ask the target to close the connection after the answer.
 
-    Without that, Caido waits a second longer for a target that keeps the
-    connection open. A ``Connection`` header with any other value is part of the
-    test, and an upgrade needs it.
+    Without that, Caido listens a second longer on a connection the target keeps
+    open. That second shows an answer nobody asked for, the sign of request
+    smuggling or splitting, so requests that may cause one keep it. A
+    ``Connection`` header with an unusual value is part of the test and stays.
     """
-    head = raw.partition(b"\r\n\r\n")[0]
-    if re.search(rb"(?im)^upgrade[ \t]*:", head):
+    if _MAY_SPLIT_RE.search(raw):
         return False
+    head = raw.partition(b"\r\n\r\n")[0]
     values = re.findall(rb"(?im)^connection[ \t]*:[ \t]*(.*?)[ \t]*\r?$", head)
     return all(value.lower() in {b"", b"keep-alive", b"close"} for value in values)
 

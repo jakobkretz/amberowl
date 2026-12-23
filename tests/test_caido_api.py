@@ -131,6 +131,21 @@ async def test_a_replay_does_not_wait_on_an_open_connection(
 
 
 @pytest.mark.parametrize(
+    "raw",
+    [
+        b"GET /a%0d%0aX:1 HTTP/1.1\r\nHost: t\r\n\r\n",
+        b"GET /?next=%250D%250Ax HTTP/1.1\r\nHost: t\r\n\r\n",
+        b"GET /%E5%98%8A%E5%98%8Dx HTTP/1.1\r\nHost: t\r\n\r\n",
+        b"POST / HTTP/1.1\r\nHost: t\r\nContent-Length: 22\r\n\r\nGET /admin HTTP/1.1\r\nX",
+        b"POST / HTTP/1.1\r\nHost: t\r\nTransfer-Encoding : chunked\r\n\r\n0\r\n\r\n",
+        b"POST / HTTP/1.1\r\nHost: t\r\nExpect: 100-continue\r\n\r\na",
+    ],
+)
+async def test_a_second_answer_to_a_split_request_is_not_cut_off(caido: _Caido, raw: bytes) -> None:
+    assert (await _sends(caido, raw))["settings"]["connectionClose"] is False
+
+
+@pytest.mark.parametrize(
     "target",
     ["/admin;x.css?a=1", "/a/../b/%2e%2e", "/a/..;/b;c", '/a|b"<?x={{7*7}}', "//b", "/?q=a%0ab&q="],
 )
