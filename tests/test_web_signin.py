@@ -255,7 +255,7 @@ async def test_ending_a_browser_sign_in_closes_its_port(monkeypatch: pytest.Monk
     with pytest.raises(asyncio.CancelledError):
         await task
     port = urlsplit(browser.query["redirect_uri"]).port
-    with pytest.raises(OSError, match="refused"):
+    with pytest.raises((ConnectionRefusedError, TimeoutError)):  # Windows tries for longer
         socket.create_connection(("127.0.0.1", port), 2)
 
 

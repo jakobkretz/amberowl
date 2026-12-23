@@ -49,3 +49,13 @@ def test_a_home_that_cannot_be_written_changes_nothing(tmp_path: Path) -> None:
     (tmp_path / "home").write_text("a file, not a folder")
     _tokenizers.use_repaired_tokenizers()
     assert os.environ[_tokenizers._CACHE_DIR] == ""
+
+
+@pytest.mark.usefixtures("shipped")
+def test_a_start_without_a_home_folder_works(monkeypatch: pytest.MonkeyPatch) -> None:
+    def no_home() -> Path:
+        raise RuntimeError("Could not determine home directory.")
+
+    monkeypatch.setattr(Path, "home", no_home)
+    _tokenizers.use_repaired_tokenizers()
+    assert os.environ[_tokenizers._CACHE_DIR] == ""

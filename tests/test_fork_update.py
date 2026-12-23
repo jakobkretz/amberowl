@@ -765,6 +765,7 @@ class _Installer:
 def _package_install(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, installer: _Installer
 ) -> None:
+    monkeypatch.setattr(fork_update.sys, "platform", "linux")  # Windows only shows the command
     monkeypatch.setattr(fork_update, "_package_root", lambda: tmp_path)
     monkeypatch.setattr(fork_update, "get_install_method", lambda: "pipx")
     monkeypatch.setattr(fork_update.subprocess, "run", installer)

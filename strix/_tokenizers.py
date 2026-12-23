@@ -20,8 +20,8 @@ def use_repaired_tokenizers() -> None:
     if os.environ.get(_CACHE_DIR) or spec is None or not spec.submodule_search_locations:
         return
     shipped = Path(spec.submodule_search_locations[0], "litellm_core_utils", "tokenizers")
-    repaired = Path.home() / ".strix" / "tokenizers"
     try:
+        repaired = Path.home() / ".strix" / "tokenizers"
         repaired.mkdir(parents=True, exist_ok=True)
         # tiktoken names a file after the SHA-1 of its address.
         for source in shipped.glob("?" * 40):
@@ -29,7 +29,12 @@ def use_repaired_tokenizers() -> None:
             if not target.exists():
                 part = target.with_suffix(f".{os.getpid()}")
                 part.write_bytes(source.read_bytes().replace(b"\r\n", b"\n"))
-                part.replace(target)
-    except OSError:
+                try:
+                    part.replace(target)
+                except OSError:
+                    if not target.exists():
+                        raise
+                    part.unlink(missing_ok=True)  # another amberowl was first
+    except (OSError, RuntimeError):  # RuntimeError: no home folder
         return  # tiktoken then downloads them, as before
     os.environ[_CACHE_DIR] = str(repaired)

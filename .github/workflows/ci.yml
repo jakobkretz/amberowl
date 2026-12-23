@@ -75,7 +75,7 @@ jobs:
   # The checks that main requires. Each one passes only if every part above did.
   pytest:
     name: pytest (${{ matrix.python-version }})
-    needs: tests
+    needs: [tests, windows]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -85,8 +85,9 @@ jobs:
     steps:
       - name: Every part of the suite passed
         env:
-          RESULT: ${{ needs.tests.result }}
-        run: test "$RESULT" = success
+          TESTS: ${{ needs.tests.result }}
+          WINDOWS: ${{ needs.windows.result }}
+        run: test "$TESTS $WINDOWS" = "success success"
 
   tui:
     runs-on: ubuntu-latest
