@@ -247,6 +247,10 @@ def _verdict(results: list[dict[str, Any]]) -> Verdict:
     return "inconclusive"
 
 
+# What these say about a visitor without a login leaves open what the next user gets.
+OPEN_WITHOUT_A_SECOND_USER = frozenset({"enforced", "scoped_to_caller", "inconclusive"})
+
+
 def only_anonymous(results: list[dict[str, Any]]) -> bool:
     """Whether no other user was compared, only a visitor without a login."""
     return all(result.get("identity") == ANONYMOUS for result in results)
@@ -382,7 +386,7 @@ async def _diff_one(
     ):
         verdict = "inconclusive"
         entry.setdefault("note", _UNPROVEN_NOTE)
-    if verdict == "enforced" and only_anonymous(results):
+    if verdict in OPEN_WITHOUT_A_SECOND_USER and only_anonymous(results):
         entry["note"] = " ".join(filter(None, [entry.get("note"), _ONLY_ANONYMOUS_NOTE]))
     done = {
         **entry,

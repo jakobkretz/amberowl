@@ -711,6 +711,10 @@ async def test_enforced_against_visitors_only_asks_for_a_second_user() -> None:
     assert alone[0]["verdict"] == "enforced"
     assert "another user gets this data is untested" in alone[0]["note"]
 
+    empty = _as(owner=_json(200, {"mail": "alice@t.test"}), other=_json(200, {"data": []}))
+    nothing = await run_diff_replay(_WithSession(empty, requests), ["r"], ["anonymous"])
+    assert "is untested" in nothing["targets"][0]["note"]
+
     both = await run_diff_replay(_WithSession(reply, requests), ["r"], ["bob", "anonymous"])
     assert both["targets"][0]["verdict"] == "enforced"
     assert "note" not in both["targets"][0]

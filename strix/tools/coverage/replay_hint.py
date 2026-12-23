@@ -16,6 +16,7 @@ from urllib.parse import urlsplit
 
 from strix.core.replay import CapturedRequest
 from strix.tools.diff_replay.engine import (
+    OPEN_WITHOUT_A_SECOND_USER,
     credential_headers,
     names_an_object,
     only_anonymous,
@@ -226,7 +227,8 @@ async def _authorization_hint(client: Client, rows: list[_Row]) -> str | None:
         [
             entry
             for entry in get_authz_matrix()
-            if entry.get("verdict") != "enforced" or not only_anonymous(entry.get("results") or [])
+            if entry.get("verdict") not in OPEN_WITHOUT_A_SECOND_USER
+            or not only_anonymous(entry.get("results") or [])
         ]
     )
     if any(row.path in tested for row in rows):
