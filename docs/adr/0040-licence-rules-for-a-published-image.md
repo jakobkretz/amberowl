@@ -1,4 +1,4 @@
-# ADR-0037: Licence rules for a published sandbox image
+# ADR-0040: Licence rules for a published sandbox image
 
 **Date**: 2026-12-23
 **Status**: proposed
@@ -30,6 +30,7 @@ amberowl may publish an image only when every item of the checklist below is met
 | Nmap (NPSL 0.95) | nmap, ncat, ndiff | As copyleft. The licence counts software designed to run Nmap and parse its results as a derivative work, and the port scan of ADR-0035 does exactly that: see the checklist. A hosted service has to show a notice with a link to nmap.org |
 | opengrep rules (LGPL-2.1 with Commons Clause) | `/opt/opengrep-rules` | Only free of charge. The clause forbids selling, which can include paid hosting and consulting |
 | SecLists | `/usr/share/seclists` | Name the authors. Upstream states MIT, the Kali package CC BY-SA 3.0 |
+| Database of trivy (ADR-0037) | `/opt/amberowl-rules/trivy` | Not reviewed yet. It collects advisories from many sources, each with its own terms |
 | Not allowed | Caido, `jsniper.sh`, rockyou | No permission, no licence, and a leaked password list with unclear rights |
 
 A tool that is not listed here is checked before it goes into the image.
@@ -40,6 +41,7 @@ A tool that is not listed here is checked before it goes into the image.
 - [ ] `jsniper.sh` is removed, or its author has added a licence.
 - [ ] rockyou is removed. A user who needs it downloads it.
 - [ ] The use of Nmap is settled. `strix/core/checks/ports.py` runs it and reads its output, and amberowl is under Apache-2.0, not under the NPSL. Ways out: a waiver from the Nmap project (the licence offers to ask for one), an image without Nmap that the user adds, or another port scanner.
+- [ ] The terms of the sources in the trivy database are reviewed, or the user downloads it.
 - [ ] The build keeps `/usr/share/doc/*/copyright` and collects the licence texts of the Go, Python, npm and directly downloaded programs.
 - [ ] Every release has a list of all components with version and licence (SBOM). The build fails on an unknown or forbidden licence.
 - [ ] The source of all copyleft components is archived for every release, in the exact version. Kali is a rolling distribution, so a link to its archive is not enough.
