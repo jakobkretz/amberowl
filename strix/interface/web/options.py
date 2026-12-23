@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 from strix.core.checks import CHECK_PLANS, DEFAULT_CHECK_PLAN
+from strix.core.checks.nuclei import rules_date
 from strix.core.report_language import normalize_report_language
 from strix.core.secrets_vault import SecretVault
 from strix.core.traffic import MAX_RATE_LIMIT, MIN_RATE_LIMIT
@@ -39,6 +40,8 @@ _NAMES = (
     "report_language",
     "cvss_version",
     "check_plan",
+    "fresh_rules",
+    "all_ports",
     "skills",
     "scope_mode",
     "diff_base",
@@ -56,6 +59,9 @@ def defaults(args: argparse.Namespace) -> dict[str, Any]:
         "cvss_version": getattr(args, "cvss_version", None) or DEFAULT_CVSS_VERSION,
         "cvss_versions": list(CVSS_VERSIONS),
         "check_plan": getattr(args, "check_plan", None) or DEFAULT_CHECK_PLAN,
+        "fresh_rules": bool(getattr(args, "fresh_rules", False)),
+        "all_ports": bool(getattr(args, "all_ports", False)),
+        "rules_date": rules_date(),
         "scope_mode": getattr(args, "scope_mode", "auto"),
         "diff_base": getattr(args, "diff_base", None) or "",
         "skills": list(getattr(args, "skills", None) or []),
@@ -112,6 +118,20 @@ def _rate_limit(value: object) -> float | None:
     return float(value)
 
 
+def _checks(payload: dict[str, Any]) -> dict[str, Any]:
+    options: dict[str, Any] = {}
+    if "check_plan" in payload:
+        options["check_plan"] = _text(payload, "check_plan")
+        if options["check_plan"] not in CHECK_PLANS:
+            raise ValueError(f"check_plan must be one of: {', '.join(CHECK_PLANS)}")
+    for name in ("fresh_rules", "all_ports"):
+        if name in payload:
+            if not isinstance(payload[name], bool):
+                raise TypeError(f"{name} must be true or false")
+            options[name] = payload[name]
+    return options
+
+
 def chosen(payload: dict[str, Any], given: dict[str, Any]) -> dict[str, Any]:
     """The options for the scan. ``given`` are those of the command line."""
     # What a page leaves out is as given there, whatever an earlier attempt chose.
@@ -127,10 +147,7 @@ def chosen(payload: dict[str, Any], given: dict[str, Any]) -> dict[str, Any]:
             raise ValueError(f"Report language: {error}") from None
     if "cvss_version" in payload:
         options["cvss_version"] = normalize_cvss_version(_text(payload, "cvss_version"))
-    if "check_plan" in payload:
-        options["check_plan"] = _text(payload, "check_plan")
-        if options["check_plan"] not in CHECK_PLANS:
-            raise ValueError(f"check_plan must be one of: {', '.join(CHECK_PLANS)}")
+    options |= _checks(payload)
     if "skills" in payload:
         options["skills"] = _strings(
             payload, "skills", max(MAX_SKILLS, len(given.get("skills") or []))

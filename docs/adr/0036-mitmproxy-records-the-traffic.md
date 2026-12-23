@@ -1,4 +1,4 @@
-# ADR-0035: mitmproxy records the traffic
+# ADR-0036: mitmproxy records the traffic
 
 **Date**: 2026-12-23
 **Status**: accepted
