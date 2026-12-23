@@ -445,6 +445,6 @@ def test_the_former_app_command_points_to_the_browser(
 ) -> None:
     monkeypatch.setattr("sys.argv", ["amberowl", "app"])
     with pytest.raises(SystemExit) as ended:
-        main_module.main()
+        cli_main.main()
     assert ended.value.code == 2
     assert "gui" in "".join(capsys.readouterr())

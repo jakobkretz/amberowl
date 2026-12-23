@@ -235,6 +235,16 @@ def _needed_by_others(packages: tuple[str, ...]) -> bool:
     return False
 
 
+def _uninstall_argv(method: str, packages: tuple[str, ...]) -> list[str]:
+    if importlib.util.find_spec("pip") is not None:
+        # -I: never import from the working directory, which may be the code under test.
+        return [sys.executable, "-I", "-m", "pip", "uninstall", "--yes", *packages]
+    # An environment that uv made has no pip. pipx can use uv too, and may bring its own.
+    if method == "pipx" and shutil.which("uv") is None:
+        return ["pipx", "runpip", Path(sys.prefix).name, "uninstall", "--yes", *packages]
+    return ["uv", "pip", "uninstall", "--python", sys.executable, *packages]
+
+
 def remove_app_window() -> None:
     """Remove what the window of ``amberowl app`` (1.44 to 1.46) needed.
 
@@ -247,11 +257,7 @@ def remove_app_window() -> None:
     packages = ("pyside6-essentials", "shiboken6")
     if _needed_by_others(packages):
         return
-    if method == "pipx":
-        # -I: never import from the working directory, which may be the code under test.
-        argv = [sys.executable, "-I", "-m", "pip", "uninstall", "--yes", *packages]
-    else:
-        argv = ["uv", "pip", "uninstall", "--python", sys.executable, *packages]
+    argv = _uninstall_argv(method, packages)
     # Not stdout, which can be read by another program.
     console = Console(stderr=True, soft_wrap=True, highlight=False)
     try:

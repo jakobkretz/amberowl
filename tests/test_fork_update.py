@@ -354,7 +354,12 @@ class _Package:
 
 
 def _former_app(
-    monkeypatch: pytest.MonkeyPatch, method: str, *others: _Package, code: int = 0
+    monkeypatch: pytest.MonkeyPatch,
+    method: str,
+    *others: _Package,
+    code: int = 0,
+    has_pip: bool = True,
+    has_uv: bool = True,
 ) -> list[list[str]]:
     """An environment that still has Qt. Returns the commands that were run."""
     ran: list[list[str]] = []
@@ -367,7 +372,10 @@ def _former_app(
     own = _Package("amberowl", "PySide6-Essentials>=6.8; extra == 'app'")
     qt = _Package("PySide6_Essentials", "shiboken6==6.12.1")
     monkeypatch.setattr(fork_update, "get_install_method", lambda: method)
-    monkeypatch.setattr("importlib.util.find_spec", lambda _name: object())
+    monkeypatch.setattr(
+        "importlib.util.find_spec", lambda name: object() if name != "pip" or has_pip else None
+    )
+    monkeypatch.setattr("shutil.which", lambda _name: "/bin/uv" if has_uv else None)
     monkeypatch.setattr(
         "importlib.metadata.distributions", lambda: [own, qt, _Package("shiboken6"), *others]
     )
@@ -375,15 +383,27 @@ def _former_app(
     return ran
 
 
-@pytest.mark.parametrize("method", ["pipx", "uv"])
+@pytest.mark.parametrize(
+    ("method", "has_pip", "has_uv", "start"),
+    [
+        ("pipx", True, True, [sys.executable, "-I", "-m", "pip", "uninstall"]),
+        ("pipx", False, True, ["uv", "pip", "uninstall", "--python", sys.executable]),
+        ("pipx", False, False, ["pipx", "runpip", Path(sys.prefix).name, "uninstall"]),
+        ("uv", False, True, ["uv", "pip", "uninstall", "--python", sys.executable]),
+    ],
+)
 def test_the_packages_of_the_former_app_are_removed(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], method: str
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    method: str,
+    has_pip: bool,
+    has_uv: bool,
+    start: list[str],
 ) -> None:
-    ran = _former_app(monkeypatch, method)
+    ran = _former_app(monkeypatch, method, has_pip=has_pip, has_uv=has_uv)
     fork_update.remove_app_window()
     (argv,) = ran
-    assert "uninstall" in argv
-    assert sys.executable in argv
+    assert argv[: len(start)] == start
     assert argv[-2:] == ["pyside6-essentials", "shiboken6"]
     said = capsys.readouterr()
     assert said.out == ""
@@ -415,7 +435,7 @@ def test_without_the_former_app_nothing_runs(monkeypatch: pytest.MonkeyPatch) ->
 def test_a_failed_removal_names_the_command(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    _former_app(monkeypatch, "uv", code=1)
+    _former_app(monkeypatch, "uv", code=1, has_pip=False)
     fork_update.remove_app_window()
     assert "uv pip uninstall --python" in capsys.readouterr().err
 
