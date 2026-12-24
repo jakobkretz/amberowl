@@ -85,6 +85,13 @@ class _Sandbox:
         self.channels.append(_Channel(self))
         return self.channels[-1]
 
+    @property
+    def workers(self) -> list[_Channel]:
+        """Without the process that waited for the proxy. That one is not used again, since on
+        Linux it can have a user number that may not read the history."""
+        assert self.channels[0].closed
+        return self.channels[1:]
+
 
 def _backend(answer: Any) -> tuple[SandboxBackend, _Sandbox]:
     sandbox = _Sandbox(answer if callable(answer) else lambda _method: answer)
@@ -114,7 +121,7 @@ async def test_one_process_answers_call_after_call() -> None:
     backend, sandbox = _backend({"result": []})
     for _ in range(5):
         await backend.list_scopes()
-    assert len(sandbox.channels) == 1
+    assert len(sandbox.workers) == 1
 
 
 async def test_a_call_does_not_wait_for_another() -> None:
@@ -132,7 +139,7 @@ async def test_a_call_does_not_wait_for_another() -> None:
     assert await asyncio.wait_for(backend.list_scopes(), 5) == []
     held.set()
     assert await slow == set()
-    assert len(sandbox.channels) == 2
+    assert len(sandbox.workers) == 2
 
 
 async def test_a_call_nobody_waits_for_keeps_its_process_to_itself() -> None:
@@ -153,7 +160,7 @@ async def test_a_call_nobody_waits_for_keeps_its_process_to_itself() -> None:
     with pytest.raises(asyncio.CancelledError):
         await slow
     assert await backend.list_scopes() == []
-    assert len(sandbox.channels) == 2
+    assert len(sandbox.workers) == 2
     held.set()
 
 
@@ -168,10 +175,10 @@ async def test_only_some_processes_are_kept(monkeypatch: pytest.MonkeyPatch) -> 
 
     backend, sandbox = _backend(answer)
     await asyncio.gather(*(backend.list_scopes() for _ in range(5)))
-    assert len(sandbox.channels) == 5
-    assert sum(channel.closed for channel in sandbox.channels) == 3
+    assert len(sandbox.workers) == 5
+    assert sum(channel.closed for channel in sandbox.workers) == 3
     backend.close()
-    assert all(channel.closed for channel in sandbox.channels)
+    assert all(channel.closed for channel in sandbox.workers)
 
 
 @pytest.mark.parametrize("how", ["before", "while sending"])
@@ -183,11 +190,11 @@ async def test_an_idle_process_that_was_ended_is_replaced(how: str) -> None:
     backend, sandbox = _backend(lambda _method: next(given, {"result": OUTCOME}))
     await backend.list_scopes()
     if how == "before":
-        sandbox.channels[0].gone = True
+        sandbox.workers[0].gone = True
     done = await backend.replay(b"GET /", Target("t", 80, is_tls=False))
     assert done.request_id == "2"
-    assert len(sandbox.channels) == 2
-    assert sandbox.channels[0].closed
+    assert len(sandbox.workers) == 2
+    assert sandbox.workers[0].closed
 
 
 async def test_a_request_that_may_have_been_sent_is_not_sent_again() -> None:

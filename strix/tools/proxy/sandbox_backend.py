@@ -134,7 +134,9 @@ class SandboxBackend:
         except BaseException:
             channel.close()
             raise
-        if len(self._idle) < _MAX_IDLE:
+        # The first one may have started before the sandbox took the user number of a Linux
+        # host, and could then not open the history.
+        if call["method"] != "wait" and len(self._idle) < _MAX_IDLE:
             self._idle.append(channel)
         else:
             channel.close()

@@ -97,8 +97,13 @@ def targets() -> Iterator[_Containers]:
 
 
 @pytest.fixture
-async def sandbox(targets: _Containers, request: pytest.FixtureRequest) -> AsyncIterator[Any]:
+async def sandbox(
+    targets: _Containers, request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> AsyncIterator[Any]:
     """A sandbox as a scan gets it; with the parameter ``open`` without a hard scope."""
+    # As on Linux, where the sandbox takes the user number of the host while it starts.
+    host_user = {"STRIX_HOST_UID": "1234", "STRIX_HOST_GID": "1234"}
+    monkeypatch.setattr(session_manager, "_host_identity_env", lambda: host_user)
     if getattr(request, "param", "") != "open":
         allowed, login = f"{targets.ip('shop')}:8000", targets.ip("login")
         scope_policy.set_scan_scope(ScopePolicy.build([], [allowed], [login]))
