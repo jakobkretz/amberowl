@@ -50,13 +50,13 @@ export const optionsAsked = ({ rate, secrets }: Draft) => ({
   secrets: secrets.map(({ name, value }) => ({ name, has_value: !!value, padded: value !== value.trim() })),
 });
 
-export const optionsAsSent = (draft: Draft, given: GivenOptions, mode: string): SentOptions => ({
+export const optionsAsSent = (draft: Draft, given: GivenOptions): SentOptions => ({
   rate_limit: draft.rate.trim() ? Number(draft.rate) : null,
   report_language: draft.language.trim(),
   cvss_version: draft.cvss,
   check_plan: draft.checks,
   fresh_rules: draft.checks === "new" && draft.freshRules,
-  all_ports: draft.checks === "new" && mode === "deep" && draft.allPorts,
+  all_ports: draft.checks === "new" && draft.allPorts,
   files: lines(draft.files),
   secrets: draft.secrets.map(({ name, value }) => ({ name: name.trim(), value })),
   scope_mode: draft.changesOnly ? "diff" : given.scope_mode === "diff" ? "full" : given.scope_mode,
@@ -187,7 +187,7 @@ function useTiles() {
   return { grid, open, arrange, toggle };
 }
 
-export function Options({ draft, given, mode, check, onChange }: { draft: Draft; given: GivenOptions; mode: string; check: StartCheck | undefined; onChange: (draft: Draft) => void }) {
+export function Options({ draft, given, check, onChange }: { draft: Draft; given: GivenOptions; check: StartCheck | undefined; onChange: (draft: Draft) => void }) {
   const { grid, open, arrange, toggle } = useTiles();
   const set = (change: Partial<Draft>) => onChange({ ...draft, ...change });
   const files = lines(draft.files).length + given.given_files.length;
@@ -258,7 +258,7 @@ export function Options({ draft, given, mode, check, onChange }: { draft: Draft;
         {rulesAge(given.rules_date) > OLD_RULES && <p className="hint">The built-in rules are {rulesAge(given.rules_date)} days old. An update of amberowl may bring newer ones.</p>}
       </div>
     )] satisfies Tile] : []),
-    ...(draft.checks === "new" && mode === "deep" ? [["Ports", Network, draft.allPorts ? "All 65535" : "1000 most common", draft.allPorts, false, (
+    ...(draft.checks === "new" ? [["Ports", Network, draft.allPorts ? "All 65535" : "Most common", draft.allPorts, false, (
       <div className="step-body">
         <label className="check">
           <input type="checkbox" checked={draft.allPorts} onChange={(event) => set({ allPorts: event.target.checked })} />
