@@ -1,4 +1,4 @@
-# ADR-0040: Licence rules for a published sandbox image
+# ADR-0041: Licence rules for a published sandbox image
 
 **Date**: 2026-12-23
 **Status**: proposed
@@ -6,7 +6,7 @@
 
 ## Context
 
-amberowl publishes no sandbox image, because the image contains Caido (ADR-0031). Once mitmproxy has replaced Caido (ADR-0033), an own image becomes possible. Whoever publishes an image passes on every program in every layer and has to follow each licence.
+amberowl publishes no sandbox image, because the image contains Caido (ADR-0031). Once amberowl's own proxy has replaced Caido (ADR-0033, ADR-0039), an own image becomes possible. Whoever publishes an image passes on every program in every layer and has to follow each licence.
 
 The local image `1.4.2-fork.4` was checked on 2026-12-23. Besides Caido, these points stand in the way:
 
