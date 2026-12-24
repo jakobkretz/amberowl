@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """``probe_anomalies`` tool: differential input probing of one captured request.
 
 Results are mirrored to ``{state_dir}/anomalies.json`` (one entry per request,

@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """Fill a user's own Word template with a run's results (``strix report --format docx``).
 
 Deterministic: the template is a ``.docx`` with Jinja tags (docxtpl), the

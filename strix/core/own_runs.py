@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """Which scans amberowl itself started here, kept outside of their folders.
 
 A folder of code under test can contain a made-up scan. Continuing one hands its folders,

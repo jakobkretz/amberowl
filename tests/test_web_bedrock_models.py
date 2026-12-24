@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """The list of Bedrock models on the start page. AWS is a stand-in on this machine."""
 
 from __future__ import annotations

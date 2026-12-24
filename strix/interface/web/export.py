@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """Build a report for download, from the files the scan has written so far."""
 
 from __future__ import annotations

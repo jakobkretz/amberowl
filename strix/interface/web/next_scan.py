@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """Set up another scan after one was closed, each in a process of its own.
 
 A scan leaves secrets, provider settings and open connections behind in its process, so

@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """Compare the fixed checks of a re-test with those of the earlier scan.
 
 Pure functions. "fixed" needs proof: the new check ran to its end and saw that the

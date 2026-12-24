@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """Try a model connection in a process of its own, see ``connection``.
 
 Loading the model libraries takes far longer than the question itself, so one

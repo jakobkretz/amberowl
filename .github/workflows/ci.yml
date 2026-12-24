@@ -23,10 +23,11 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
         with:
           persist-credentials: false
-          fetch-depth: 0  # the history shows which upstream files the fork changed
-      - name: Changed upstream files carry the licence notice
+          fetch-depth: 0  # the comparison with main shows a notice that was removed
+      - name: Every file has its notice, and none that names Strix was removed
+        # With the history of Strix it also notices a sync without --sync; it works without.
         run: |
-          git fetch --quiet --no-tags https://github.com/usestrix/strix.git main:refs/remotes/upstream/main
+          git fetch --quiet --no-tags https://github.com/usestrix/strix.git main:refs/remotes/upstream/main || true
           python3 scripts/file_notices.py --check
       - uses: ./.github/actions/setup-python-env
       - run: uv lock --check

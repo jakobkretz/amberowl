@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """The default sandbox image is built here and never downloaded or published."""
 
 from __future__ import annotations

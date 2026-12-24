@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """Re-test ledger: one verdict per finding of the earlier run.
 
 Active only in re-test mode (``--retest``). The runner calls

@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """The TCP ports the port scan asks for when it does not ask for all of them.
 
 NAMES is amberowl's own choice: what a server often offers and what should rarely be

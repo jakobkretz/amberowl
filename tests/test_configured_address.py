@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """A configured API address gets every request, whatever provider the model names.
 
 LiteLLM fills in the provider's own address for many prefixes, which beats its

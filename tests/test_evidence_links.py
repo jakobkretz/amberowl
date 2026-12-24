@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """Machine-checked evidence closes coverage rows and adds the proving replay."""
 
 from __future__ import annotations

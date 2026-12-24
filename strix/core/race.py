@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """Race-condition helper placed into every sandbox.
 
 ``strix/core/race_helper.py`` is a standalone script (standard library, plus

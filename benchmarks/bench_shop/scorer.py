@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """Score a Strix run against bench_shop's ground truth.
 
 ``python -m benchmarks.bench_shop.scorer amberowl_runs/<run>`` prints JSON.

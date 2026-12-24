@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """One number that changes whenever a stored lead or its coverage row may have changed.
 
 ``diff_replay``, ``probe_anomalies`` and the coverage ledger keep their results

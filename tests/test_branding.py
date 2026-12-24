@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """People read amberowl everywhere; packages and variables keep their old name."""
 
 from __future__ import annotations

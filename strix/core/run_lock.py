@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """One process per scan: two that continue the same one would mix up its files."""
 
 from __future__ import annotations

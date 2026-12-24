@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """Map findings to compliance frameworks by their CWE.
 
 Audit and compliance readers ask "which OWASP Top 10 categories did this

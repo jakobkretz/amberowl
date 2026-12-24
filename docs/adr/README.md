@@ -55,3 +55,4 @@ New records use [template.md](template.md) and the next free number. A record th
 | [0047](0047-own-base-image.md) | amberowl gets its own base image, used only once an image is published | proposed | 2026-12-24 |
 | [0048](0048-the-depth-is-a-preset.md) | The scan depth is a preset for the checks, and each value can be changed | accepted | 2026-12-24 |
 | [0049](0049-only-the-origin-of-strix-is-named.md) | The documents are amberowl's own and name Strix only as the origin | accepted | 2026-12-24 |
+| [0050](0050-the-origin-of-a-file-cannot-be-lost.md) | The origin of a file cannot be lost | accepted | 2026-12-24 |

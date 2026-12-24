@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """What the answers of a web origin say about headers, cookies, CORS and exposed files.
 
 Pure functions: the same answers always give the same results.

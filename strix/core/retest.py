@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """Re-test mode: verify the findings of an earlier run instead of hunting anew.
 
 ``--retest PATH`` points at an earlier run directory (or its

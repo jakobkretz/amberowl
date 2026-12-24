@@ -1,3 +1,4 @@
+// Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 import { memo, useState, type ReactNode } from "react";
 import { ArrowLeft, ChevronRight, MessageCircleQuestion } from "lucide-react";
 import { store, useStore, type AccessLead, type AccessResult, type AnomalyLead, type FollowUp, type Lead } from "./store";

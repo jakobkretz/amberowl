@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """Leads as the page shows them: what the agents' comparisons found, not findings yet.
 
 Built only from the results of ``diff_replay`` and ``probe_anomalies`` and the

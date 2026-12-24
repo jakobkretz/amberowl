@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """An earlier scan, shown read-only in a tab of its own.
 
 A tab names the scan it wants when it connects. It then gets a controller that was filled

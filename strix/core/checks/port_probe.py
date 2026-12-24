@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """The port scan of the fixed checks: a helper that makes plain TCP connections (ADR-0043).
 
 It runs inside the sandbox, with the standard library only, and says of every port whether

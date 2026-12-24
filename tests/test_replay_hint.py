@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """The reminder of a replay tool when an agent closes a surface as safe."""
 
 from __future__ import annotations

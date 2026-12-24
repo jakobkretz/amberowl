@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """DOCX export: a user's Word template filled from a run, safely and deterministically."""
 
 from __future__ import annotations

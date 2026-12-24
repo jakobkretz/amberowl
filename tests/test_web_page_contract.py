@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """The page and the server name the same commands, collections and fields."""
 
 from __future__ import annotations

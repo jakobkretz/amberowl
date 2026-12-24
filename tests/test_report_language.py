@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """--report-language: validated once, carried into every agent's prompt, kept on resume."""
 
 from __future__ import annotations

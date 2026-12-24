@@ -1,3 +1,4 @@
+// Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 import { useState } from "react";
 import { ArrowLeft, ArrowRight, MessageCircleQuestion } from "lucide-react";
 import { store, useStore, type Finding, type CheckRow, type RetestRow } from "./store";

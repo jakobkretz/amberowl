@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """Choose the folder of the scans before a scan starts, or a Word template for a report."""
 
 from __future__ import annotations

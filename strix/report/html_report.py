@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """Self-contained HTML report for a run directory.
 
 One file, no scripts, no external requests: the executive report, a severity

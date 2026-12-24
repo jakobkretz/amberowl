@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """How the host asks the sandbox about its traffic, and what it does with odd answers."""
 
 from __future__ import annotations

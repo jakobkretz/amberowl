@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """The Bedrock models an AWS account offers in a region, for the list on the start page.
 
 AWS does not charge for these two calls. They run in the process of the model

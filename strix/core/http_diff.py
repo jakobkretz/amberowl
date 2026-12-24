@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """Compare HTTP responses for authorization testing: pure functions, no I/O.
 
 The question ``diff_replay`` asks is "does identity B get identity A's data

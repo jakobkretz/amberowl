@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """Stored credentials reach tools as values and the model only as placeholders."""
 
 from __future__ import annotations

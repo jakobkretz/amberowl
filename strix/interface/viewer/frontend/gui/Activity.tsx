@@ -1,3 +1,4 @@
+// Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 import { memo, useLayoutEffect, useRef, useState } from "react";
 import { ArrowDown, CircleStop, SendHorizontal, ShieldCheck, TriangleAlert } from "lucide-react";
 import { getToolIcon, getToolRenderer } from "@/components/live/tool-renderers";

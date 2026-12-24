@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """Tests for target traffic health (429/5xx/WAF) and the --rate-limit policy."""
 
 from __future__ import annotations

@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """Builds the list of common ports in strix/core/checks/common_ports.py (ADR-0043).
 
     uv run python scripts/common_ports.py METASPLOIT_JSON NUCLEI_TEMPLATES IANA_CSV

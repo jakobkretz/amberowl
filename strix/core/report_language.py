@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """The language agents write report text in (``--report-language`` / ``STRIX_REPORT_LANGUAGE``).
 
 The value reaches every agent's system prompt, so it is validated strictly: a

@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """Sign-ins the start page can run and end: AWS SSO and the ChatGPT subscription.
 
 Both sign-ins end in the browser of the user. The page only shows the address, and the code if

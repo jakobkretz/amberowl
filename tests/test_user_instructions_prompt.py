@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """The user's instructions reach every agent through the cached scope block."""
 
 from __future__ import annotations

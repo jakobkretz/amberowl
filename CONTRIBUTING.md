@@ -71,6 +71,10 @@ Skills are specialized knowledge packages that enhance agent capabilities. See [
 - **Update documentation** - If adding features
 - **Pass all checks** - Tests, linting, type checking
 
+### Notices at the Top of the Files
+
+Files that come from Strix name it as their origin. Please never remove that notice. New files get amberowl's own notice. `python3 scripts/file_notices.py` adds what is missing.
+
 ### Code Style
 
 - Follow PEP 8 with 100-character line limit

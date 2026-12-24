@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """The operator's own status and notes for a run.
 
 They are private: no agent, model or report sees them unless the operator

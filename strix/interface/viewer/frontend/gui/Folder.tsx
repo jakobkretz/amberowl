@@ -1,3 +1,4 @@
+// Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 import { useEffect, useState, type FormEvent } from "react";
 import { Folder as FolderIcon } from "lucide-react";
 import { FolderPicker } from "./FolderPicker";

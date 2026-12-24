@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """App model tools: record business-logic invariants and turn them into tests.
 
 ``record_invariant`` stores a typed rule of the application (see

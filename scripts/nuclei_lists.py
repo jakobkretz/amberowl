@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """Write the lists of nuclei templates the fixed checks run, one per scan mode.
 
 Usage: python scripts/nuclei_lists.py <folder with nuclei-templates> <version> <day>

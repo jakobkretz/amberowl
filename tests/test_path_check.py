@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """The search for hidden paths, against a made-up site that answers like ffuf saw it."""
 
 from __future__ import annotations

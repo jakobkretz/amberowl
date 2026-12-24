@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """Tests for the HTML report and the ``strix report`` export command."""
 
 from __future__ import annotations

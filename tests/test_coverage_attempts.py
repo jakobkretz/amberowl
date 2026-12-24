@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """Attempt memory on coverage rows: record_attempt, list by id, open leads."""
 
 from __future__ import annotations

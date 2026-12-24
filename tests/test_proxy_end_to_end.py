@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """The real proxy, the real history and the modules of the image, against a local target.
 
 Only the container is missing: ``LocalSandbox`` runs here what would run in there.

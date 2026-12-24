@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """Continue a stored scan from the start page.
 
 The folder can be code under test, so a record in it may be planted. Only a scan that

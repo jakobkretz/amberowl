@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """Target traffic health: rate limiting, overload, and WAF detection.
 
 Agents hammer targets with fuzzers and scanners. When a target starts

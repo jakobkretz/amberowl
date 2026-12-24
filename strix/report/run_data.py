@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """Everything a finished run left on disk, loaded once for report exporters.
 
 Reads strictly: a missing optional file is fine, but a file that exists and

@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """Differential anomaly probing: input points, fixed mutations, scoring. No I/O.
 
 A captured request is replayed with one input changed at a time. The answer is

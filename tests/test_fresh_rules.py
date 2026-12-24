@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """--fresh-rules: the newest rules for one scan, or those of the image with a message."""
 
 from __future__ import annotations

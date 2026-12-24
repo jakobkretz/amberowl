@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """A closed scan makes room for the next one, in a fresh process behind the same page."""
 
 from __future__ import annotations

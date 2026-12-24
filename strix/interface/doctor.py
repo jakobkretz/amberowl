@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """``strix doctor``: check what a scan needs from this computer before starting one."""
 
 from __future__ import annotations

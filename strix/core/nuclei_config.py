@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """Keep nuclei in the sandbox away from public callback servers.
 
 By default nuclei makes the target call public interactsh servers, which tells a third

@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """Open TCP ports of a target host. No finding: an agent confirms.
 
 A port that does not answer proves little: a firewall can drop the scan and still serve the

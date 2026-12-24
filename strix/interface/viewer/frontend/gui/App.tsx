@@ -1,3 +1,4 @@
+// Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 import { useCallback, useEffect, useState } from "react";
 import { ArrowLeft, Play, Plus, Power, RotateCcw } from "lucide-react";
 import { Activity } from "./Activity";

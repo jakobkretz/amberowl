@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """CVSS 4.0 by default, 3.1 on request: scored from the vector, every metric reasoned."""
 
 from __future__ import annotations

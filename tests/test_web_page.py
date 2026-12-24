@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """The page of the web GUI in a real browser: start a scan, answer an approval, take a report.
 
 The server is the real one, only the engine is replaced. Needs an installed Chrome and is

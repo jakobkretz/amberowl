@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """Probe one captured request for inputs the server handles abnormally.
 
 1. Replay the request three times unchanged: the baseline (statuses, error

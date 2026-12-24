@@ -1,3 +1,4 @@
+// Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 import { useEffect, useRef } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import type { Account } from "./store";

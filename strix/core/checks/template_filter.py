@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """Which nuclei templates a fixed check may run: those that only read.
 
 An allow list on purpose. A template with a field this file does not know is left out, and

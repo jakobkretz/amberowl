@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """Structured test accounts ("auth profiles") for authenticated, multi-role scans.
 
 An auth profile describes one account the agents may use against the target:

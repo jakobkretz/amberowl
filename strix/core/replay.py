@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """Shared plumbing for tools that replay captured requests: no I/O of its own.
 
 ``diff_replay`` (same request, other identities) and ``probe_anomalies`` (other

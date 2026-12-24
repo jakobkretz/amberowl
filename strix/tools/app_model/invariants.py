@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """Business-logic invariants and the test hypotheses they imply: pure, no I/O.
 
 Logic bugs are not found by payload lists. They are found by knowing what

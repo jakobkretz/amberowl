@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """``diff_replay`` tool: replay captured requests as other identities via the proxy.
 
 Results are mirrored to ``{state_dir}/authz_matrix.json`` (one entry per

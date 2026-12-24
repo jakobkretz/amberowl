@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """Multi-identity diff replay: replay a request as other identities and compare.
 
 For each captured request the engine

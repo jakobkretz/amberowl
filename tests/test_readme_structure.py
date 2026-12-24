@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """The README is amberowl's own and says where the program comes from.
 
 Apache 2.0 asks a modified version to say that it was modified; the README does

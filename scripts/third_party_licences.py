@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """Write THIRD_PARTY_LICENSES.txt: the licences of the libraries built into amberowl.
 
 The served pages contain npm libraries, the terminal interface contains Go modules. Their

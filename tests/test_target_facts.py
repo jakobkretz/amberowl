@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """Target facts: recorded with evidence, never verdicts, read back from an earlier run."""
 
 from __future__ import annotations

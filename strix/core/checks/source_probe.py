@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """The helper that runs trivy and gitleaks over source code inside the sandbox.
 
 It hands over a reduced result only: no secret, no commit message, no name of an author.

@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """Re-test the findings of a stored scan from the start page.
 
 The texts of the findings become part of what the agents are told, so only a scan that

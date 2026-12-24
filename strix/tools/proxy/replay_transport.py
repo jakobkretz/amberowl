@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """Send captured requests through the scan's proxy and parse the replies.
 
 Used by the replaying tools (``diff_replay``, ``probe_anomalies``). The history holds

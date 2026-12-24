@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """What is still to do before a scan can start, for the start page.
 
 It only guides the person who fills in the form; the launch checks everything again. Values

@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """Choose the folder of the scans on the start page."""
 
 from __future__ import annotations

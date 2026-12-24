@@ -1,3 +1,4 @@
+// Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 import type { Agent, Approval, ScanEvent, ScanState } from "./store";
 import { texts } from "./texts";
 

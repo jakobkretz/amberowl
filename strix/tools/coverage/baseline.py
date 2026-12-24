@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """Baseline test cases every web target gets at scan start.
 
 Agents left whole classes untouched when nothing asked for them: no content
