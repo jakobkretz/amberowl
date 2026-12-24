@@ -294,7 +294,7 @@ async def test_a_call_starts_no_program(sandbox: LocalSandbox, shop: int) -> Non
     backend = SandboxBackend(sandbox.open_channel)
     for _ in range(20):
         await backend.list_requests()
-    assert len(sandbox.programs) == 1
+    assert len(sandbox.programs) == 2  # the first one only waited for the proxy
 
 
 async def test_the_first_call_may_come_before_the_proxy(sandbox: LocalSandbox) -> None:
@@ -311,7 +311,7 @@ async def test_a_search_that_hangs_is_ended(sandbox: LocalSandbox, shop: int) ->
     backend = SandboxBackend(sandbox.open_channel)
     with pytest.raises(ProxyError, match="longer than 1 seconds"):
         await backend._call("list_requests", seconds=1, filter_='path~"(a+)+$b"')
-    sandbox.programs[0].wait(10)
+    sandbox.programs[1].wait(10)
     assert (await backend.list_requests()).total == 1
 
 
@@ -319,8 +319,8 @@ async def test_an_agent_may_end_every_python(sandbox: LocalSandbox, shop: int) -
     _browse(sandbox, shop, "/")
     backend = SandboxBackend(sandbox.open_channel)
     await backend.list_requests()
-    sandbox.programs[0].kill()
-    sandbox.programs[0].wait(10)
+    sandbox.programs[1].kill()
+    sandbox.programs[1].wait(10)
     assert (await backend.list_requests()).total == 1
 
 
