@@ -1,4 +1,4 @@
-# ADR-0038: The recording proxy is amberowl's own, written in Go
+# ADR-0039: The recording proxy is amberowl's own, written in Go
 
 **Date**: 2026-12-24
 **Status**: accepted
