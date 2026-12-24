@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-import asyncio
 import os
 import re
+import select
 import shutil
 import socket
 import subprocess
@@ -12,14 +12,12 @@ import sys
 import time
 from contextlib import contextmanager
 from pathlib import Path
-from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import pytest
 
 
 if TYPE_CHECKING:
-    import io
     from collections.abc import Iterator
 
 
@@ -57,14 +55,40 @@ def copy_sandbox_modules(folder: Path) -> None:
             shutil.copy(ROOT / source, folder / name)
 
 
+class LocalChannel:
+    """A ``Channel`` to a program on this computer."""
+
+    def __init__(self, process: subprocess.Popen[bytes], errors: Path) -> None:
+        self.process, self._errors = process, errors
+
+    @property
+    def errors(self) -> bytes:
+        return self._errors.read_bytes()
+
+    def send(self, data: bytes, _seconds: float) -> None:
+        assert self.process.stdin is not None
+        while data:
+            data = data[self.process.stdin.write(data) :]
+
+    def receive(self, seconds: float) -> bytes:
+        assert self.process.stdout is not None
+        if not select.select([self.process.stdout], [], [], seconds)[0]:
+            raise TimeoutError
+        return os.read(self.process.stdout.fileno(), 1 << 20)
+
+    def close(self) -> None:
+        self.process.kill()
+
+
 class LocalSandbox:
     """What the backend runs in the sandbox runs here, with the modules of the image."""
 
-    def __init__(self, folder: Path, program: Path, port: int) -> None:
+    def __init__(self, folder: Path, program: Path, port: int, upstream: str = "") -> None:
+        self.upstream = upstream
         self.modules, self.program, self.port = folder / "modules", program, port
         self.history = folder / "history.db"
         self.ca = folder / "ca"
-        self.calls: list[tuple[str, ...]] = []
+        self.programs: list[subprocess.Popen[bytes]] = []
 
     def python(self, code: str, *arguments: str) -> tuple[list[str], dict[str, str]]:
         """A command that runs ``code`` as the sandbox would, and its environment."""
@@ -77,6 +101,7 @@ class LocalSandbox:
             **os.environ,
             "AMBEROWL_HISTORY": str(self.history),
             "AMBEROWL_PROXY": str(self.program),
+            "STRIX_PROXY_UPSTREAM": self.upstream,
         }
         return [sys.executable, "-I", "-S", "-c", start + code, *arguments], environment
 
@@ -88,22 +113,29 @@ class LocalSandbox:
         assert done.returncode == 0, done.stderr
         return done.stdout
 
-    async def write(self, path: Path, data: io.BytesIO) -> None:
-        (self.modules.parent / path.relative_to("/workspace")).write_bytes(data.read())
-
-    async def exec(
-        self, *command: str, shell: bool = True, timeout: float | None = None, **_: Any
-    ) -> Any:
-        assert command[:2] == ("/usr/bin/python3", "/opt/strix-python/proxy_api.py")
-        assert shell is False
-        self.calls.append(command)
-        parts = [part.replace("@/workspace", f"@{self.modules.parent}") for part in command[2:]]
-        started, environment = self.python("sys.exit(proxy_api.main(sys.argv[1:]))", *parts)
-        process = await asyncio.create_subprocess_exec(
-            *started, env=environment, stdout=subprocess.PIPE, stderr=subprocess.PIPE
+    def start(self, *arguments: str) -> subprocess.Popen[bytes]:
+        """``proxy_api.py`` with these arguments, as the image would run it."""
+        started, environment = self.python("sys.exit(proxy_api.main(sys.argv[1:]))", *arguments)
+        process = subprocess.Popen(  # noqa: S603
+            started,
+            env=environment,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=(self.modules.parent / f"errors-{len(self.programs)}").open("w+b"),
+            bufsize=0,
         )
-        stdout, stderr = await asyncio.wait_for(process.communicate(), timeout)
-        return SimpleNamespace(stdout=stdout, stderr=stderr, exit_code=process.returncode)
+        self.programs.append(process)
+        return process
+
+    async def open_channel(self, *command: str) -> LocalChannel:
+        assert command == ("/usr/bin/python3", "/opt/strix-python/proxy_api.py", "serve")
+        number = len(self.programs)
+        return LocalChannel(self.start("serve"), self.modules.parent / f"errors-{number}")
+
+    def stop(self) -> None:
+        for process in self.programs:
+            process.kill()
+            process.wait()
 
 
 def _free_port() -> int:
@@ -112,8 +144,9 @@ def _free_port() -> int:
 
 
 @contextmanager
-def running_proxy(folder: Path, program: Path) -> Iterator[LocalSandbox]:
-    sandbox = LocalSandbox(folder, program, _free_port())
+def running_proxy(folder: Path, program: Path, upstream: str = "") -> Iterator[LocalSandbox]:
+    folder.mkdir(exist_ok=True)
+    sandbox = LocalSandbox(folder, program, _free_port(), upstream)
     copy_sandbox_modules(sandbox.modules)
     sandbox.ca.mkdir()
     with (folder / "proxy.log").open("wb") as log:
@@ -121,6 +154,7 @@ def running_proxy(folder: Path, program: Path) -> Iterator[LocalSandbox]:
             [
                 *(str(program), "-listen", f"127.0.0.1:{sandbox.port}"),
                 *("-history", str(sandbox.history), "-ca", str(sandbox.ca)),
+                *(("-upstream", upstream) if upstream else ()),
             ],
             stdout=log,
             stderr=log,
@@ -137,5 +171,6 @@ def running_proxy(folder: Path, program: Path) -> Iterator[LocalSandbox]:
                 time.sleep(0.05)
         yield sandbox
     finally:
+        sandbox.stop()
         process.terminate()
         process.wait(timeout=20)

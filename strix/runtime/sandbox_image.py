@@ -26,11 +26,11 @@ DEFAULT_IMAGE: str = RuntimeSettings.model_fields["image"].default
 SHARED_MODULES = (
     "tools/proxy/backend.py",
     "tools/proxy/history_filter.py",
+    "tools/proxy/history_index.py",
     "tools/proxy/history_store.py",
     "tools/proxy/message.py",
     "tools/proxy/proxy_api.py",
     "tools/proxy/sitemap.py",
-    "core/scope_policy.py",
     "core/secrets_vault.py",
 )
 

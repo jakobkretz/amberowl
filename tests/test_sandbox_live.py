@@ -140,7 +140,6 @@ async def test_the_tools_work_in_the_real_sandbox(sandbox: Any, targets: _Contai
     whole = await _say(sandbox, tools.repeat_request, request_id=number, modifications=large)
     assert whole["request_id"], whole
     assert "x" * 1000 in str((await sandbox.proxy.get_exchange(whole["request_id"])).request_raw)
-    assert (await sandbox.run("ls -A /workspace | grep -c proxy-call")).strip() == "0"
     tree = await _say(sandbox, tools.list_sitemap)
     assert [entry["id"] for entry in tree["entries"]] == [f"{shop}/"]
     script = "from proxy_api import *; print(list_requests('source=replay path=/api/a').total)"
@@ -230,6 +229,29 @@ async def test_the_hard_scope_ends_at_the_port_and_at_the_sign_in(
         sandbox, tools.repeat_request, request_id=found["entries"][0]["request"]["id"]
     )
     assert "sign-in only" in answer["error"]
+
+
+async def test_an_agent_that_ends_every_python_costs_nothing(
+    sandbox: Any, targets: _Containers
+) -> None:
+    shop = f"http://{targets.ip('shop')}:8000"
+    await sandbox.proxy.list_scopes()
+    count = "SELECT indexed FROM state"
+    file = "/home/pentester/.amberowl-proxy/history-index.db"
+
+    async def indexed(number: int) -> None:
+        async with asyncio.timeout(30):
+            ask = f"import sqlite3; print(sqlite3.connect('{file}').execute('{count}').fetchone())"
+            while f"({number},)" not in await sandbox.run(f'python3 -c "{ask}"'):
+                await asyncio.sleep(0.5)
+
+    await sandbox.run(f"curl -s {shop}/first")
+    await indexed(1)
+    await sandbox.run("sudo pkill -9 python3")
+    await sandbox.run(f"curl -s {shop}/second")
+    assert (await sandbox.proxy.list_requests(filter_="path:/second")).total == 1
+    await indexed(2)
+    assert (await sandbox.proxy.list_requests(filter_="path:/first")).total == 1
 
 
 async def test_a_killed_proxy_comes_back_with_its_history(

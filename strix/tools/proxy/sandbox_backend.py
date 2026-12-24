@@ -1,8 +1,9 @@
 """``ProxyBackend`` on the proxy and the history in the sandbox.
 
-Each call runs ``proxy_api.py`` in the sandbox once. So the proxy needs no port and no
-password that a hostile page in the sandbox's browser could try, and a call that hangs
-is ended with its process.
+``proxy_api.py serve`` runs in the sandbox and answers calls on its input and output. So
+the proxy needs no port and no password that a hostile page in the sandbox's browser
+could try. Each process works on one call at a time, and one that hangs is ended, so a
+call cannot hold up another.
 
 What comes back is data of the sandbox: it is read as JSON and put into the types here,
 nothing in it is run.
@@ -12,13 +13,12 @@ from __future__ import annotations
 
 import asyncio
 import base64
-import io
 import json
 import logging
-import uuid
+import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
-from pathlib import Path, PurePosixPath
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol
 
 from strix.tools.proxy.backend import (
     Exchange,
@@ -35,27 +35,53 @@ from strix.tools.proxy.backend import (
 
 
 if TYPE_CHECKING:
-    from agents.sandbox.session import BaseSandboxSession
+    from collections.abc import Awaitable, Callable
 
     from strix.tools.proxy.backend import SitemapDepth, SortBy, SortOrder
 
 
 logger = logging.getLogger(__name__)
 
-_COMMAND = ("/usr/bin/python3", "/opt/strix-python/proxy_api.py", "call")
-# Linux takes up to 128 KiB for one argument and about 2 MiB for all of them.
-_ARGUMENT_CHARS = 100_000
-_MAX_CALL_CHARS = 1_500_000
+_COMMAND = ("/usr/bin/python3", "/opt/strix-python/proxy_api.py", "serve")
 _SEARCH_SECONDS = 60
 _START_SECONDS = 50
 _REPLAY_SECONDS = 75  # connecting, TLS and 30 seconds for the answer
+_GRACE_SECONDS = 5  # in which the process should have ended itself
+_MAX_ANSWER = 512 << 20
+_MAX_IDLE = 8
+_MAX_CALLS = 64  # at the same time; more wait
+
+
+class Channel(Protocol):
+    """The input and output of a program in the sandbox. Its methods block."""
+
+    errors: bytes
+
+    def send(self, data: bytes, seconds: float) -> None: ...
+
+    def receive(self, seconds: float) -> bytes:
+        """The next piece of its output, or nothing after its end."""
+
+    def close(self) -> None: ...
+
+
+class _NotBegunError(Exception):
+    """The process had ended before it took the call."""
 
 
 class SandboxBackend:
-    def __init__(self, session: BaseSandboxSession) -> None:
-        self._session = session
+    def __init__(self, open_channel: Callable[..., Awaitable[Channel]]) -> None:
+        self._open_channel = open_channel
+        self._idle: list[Channel] = []
+        self._threads = ThreadPoolExecutor(_MAX_CALLS, thread_name_prefix="proxy-call")
         self._ready = False
         self._starting = asyncio.Lock()
+
+    def close(self) -> None:
+        """Before the sandbox is removed. Calls that still run end with it."""
+        self._threads.shutdown(wait=False)
+        while self._idle:
+            self._idle.pop().close()
 
     async def _call(self, method: str, *, seconds: int = _SEARCH_SECONDS, **arguments: Any) -> Any:
         if not self._ready:
@@ -66,29 +92,45 @@ class SandboxBackend:
         return await self._run(method, arguments, seconds)
 
     async def _run(self, method: str, arguments: dict[str, Any], seconds: int) -> Any:
-        text = json.dumps({"method": method, "arguments": arguments}).encode()
-        call = base64.b64encode(text).decode()
-        parts = [call[i : i + _ARGUMENT_CHARS] for i in range(0, len(call), _ARGUMENT_CHARS)]
-        if len(call) > _MAX_CALL_CHARS:  # proxy_api.py deletes the file once it has read it
-            file = PurePosixPath(f"/workspace/.proxy-call-{uuid.uuid4().hex}")
-            await self._session.write(Path(file), io.BytesIO(text))
-            parts = [f"@{file}"]
+        call = {"method": method, "arguments": arguments, "seconds": seconds}
+        line = json.dumps(call).encode() + b"\n"
+        loop = asyncio.get_running_loop()
+        while True:
+            try:
+                channel, is_new = self._idle.pop(), False
+            except IndexError:
+                channel, is_new = await self._open_channel(*_COMMAND), True
+            try:
+                text = await loop.run_in_executor(
+                    self._threads, self._ask, channel, line, method, seconds
+                )
+                break
+            except _NotBegunError as exc:
+                # An idle process can have been ended by anyone in the sandbox.
+                if is_new:
+                    raise _failed(method, channel) from exc
         try:
-            done = await self._session.exec(*_COMMAND, *parts, shell=False, timeout=seconds)
-        except Exception as exc:
-            if "timeout" in type(exc).__name__.lower():
-                raise _too_slow(method, seconds) from exc
-            raise
-        if done.exit_code in {124, 137}:
-            raise _too_slow(method, seconds)
-        try:
-            answer: dict[str, Any] = dict(**json.loads(done.stdout))
-        except (TypeError, ValueError) as exc:
-            said = done.stderr.decode("utf-8", "replace").strip().rpartition("\n")[2][:300]
-            raise ProxyError(f"The proxy in the sandbox failed at {method}: {said}") from exc
+            answer: dict[str, Any] = dict(**json.loads(text))
+        except (TypeError, ValueError, RecursionError) as exc:
+            raise ProxyError(f"The proxy in the sandbox failed at {method}: odd answer") from exc
         if "error" in answer:
             raise ProxyError(str(answer["error"]))
-        return answer.get("result")
+        if "result" not in answer:
+            raise ProxyError(f"The proxy in the sandbox failed at {method}: no result")
+        return answer["result"]
+
+    def _ask(self, channel: Channel, line: bytes, method: str, seconds: int) -> bytes:
+        """Runs in a thread, also to its end when nobody waits for the answer any more."""
+        try:
+            answer = _exchange(channel, line, method, seconds)
+        except BaseException:
+            channel.close()
+            raise
+        if len(self._idle) < _MAX_IDLE:
+            self._idle.append(channel)
+        else:
+            channel.close()
+        return answer
 
     async def list_requests(
         self,
@@ -193,6 +235,36 @@ class SandboxBackend:
 
     async def delete_scope(self, scope_id: str) -> None:
         await self._call("delete_scope", scope_id=scope_id)
+
+
+def _exchange(channel: Channel, line: bytes, method: str, seconds: int) -> bytes:
+    started = time.monotonic()
+    deadline = started + seconds + _GRACE_SECONDS
+    received = bytearray()
+    try:
+        channel.send(line, seconds)
+        # First an empty line when the call begins, then the answer.
+        while len(received) < 2 or not received.endswith(b"\n"):
+            piece = channel.receive(max(0.001, deadline - time.monotonic()))
+            if not piece:
+                raise ConnectionError
+            received += piece
+            if len(received) > _MAX_ANSWER:
+                raise ProxyError(f"The answer to {method} is too large")
+    except TimeoutError as exc:
+        raise _too_slow(method, seconds) from exc
+    except OSError as exc:
+        if not received:
+            raise _NotBegunError from exc
+        if time.monotonic() - started >= seconds:
+            raise _too_slow(method, seconds) from exc
+        raise _failed(method, channel) from exc
+    return bytes(received)
+
+
+def _failed(method: str, channel: Channel) -> ProxyError:
+    said = channel.errors.decode("utf-8", "replace").strip().rpartition("\n")[2][:300]
+    return ProxyError(f"The proxy in the sandbox failed at {method}: {said}")
 
 
 def _too_slow(method: str, seconds: int) -> ProxyError:

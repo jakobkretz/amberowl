@@ -17,8 +17,10 @@ from strix.tools.proxy.backend import ProxyError
 
 
 PAGE_SIZE = 30
+RAW_LIMIT = 64 * 1024  # bytes of a request that are read for the names of its inputs
 _RELATED = 30
 _MAX_PARAMETERS = 100
+_MAX_FIELDS = 1000
 _ID = re.compile(
     r"(?:(?P<method>\S+) )?(?P<scheme>https?)://(?P<address>[^/]+)(?P<path>/.*)?", re.S
 )
@@ -108,13 +110,16 @@ def _group_entry(place: Place, below: list[Endpoint]) -> dict[str, Any]:
 
 
 def _children(endpoints: list[Endpoint], parent: Place | None) -> list[dict[str, Any]]:
+    if parent is None:
+        hosts: dict[tuple[str, int, bool], list[Endpoint]] = {}
+        for endpoint in endpoints:
+            key = (endpoint[0].lower(), endpoint[1], bool(endpoint[2]))
+            hosts.setdefault(key, []).append(endpoint)
+        return [_group_entry(Place(*key), below) for key, below in hosts.items()]
     folders: dict[Place, list[Endpoint]] = {}
     found: list[Endpoint] = []
     for endpoint in endpoints:
         place = _place(endpoint)
-        if parent is None:
-            folders.setdefault(Place(place.host, place.port, place.is_tls), []).append(endpoint)
-            continue
         folder, slash, _ = place.path[len(parent.path) :].partition("/")
         if slash and place.path.startswith("/"):
             below = Place(place.host, place.port, place.is_tls, f"{parent.path}{folder}/")
@@ -152,7 +157,12 @@ def entry_details(place: Place, endpoints: list[Endpoint], newest: list[Any]) ->
     """An entry with its newest requests and, for an endpoint, the names of its inputs."""
     if place.method:
         entry: dict[str, Any] = _endpoint_entry(endpoints[0]) if endpoints else {"id": str(place)}
-        entry["parameters"] = _parameters(newest)
+        entry["parameters"], complete = _parameters(newest)
+        if not complete:
+            entry["parameters_note"] = (
+                "There may be more inputs: a request was too large to read all of them. "
+                "Look at the related requests"
+            )
     else:
         entry = _group_entry(place, endpoints)
     entry["related_requests"] = {
@@ -172,21 +182,24 @@ def entry_details(place: Place, endpoints: list[Endpoint], newest: list[Any]) ->
     return {"success": True, "entry": entry}
 
 
-def _parameters(newest: list[Any]) -> dict[str, list[str]]:
+def _parameters(newest: list[Any]) -> tuple[dict[str, list[str]], bool]:
+    """The names of the inputs, and whether these are all of them."""
     query: dict[str, None] = {}
     body: dict[str, None] = {}
     for row in newest:
         query |= dict.fromkeys(name for name, _ in _pairs(row[3]))
         head, _, content = bytes(row[6]).replace(b"\r\n", b"\n").partition(b"\n\n")
         body |= dict.fromkeys(_body_names(head.lower(), content))
-    return {"query": list(query)[:_MAX_PARAMETERS], "body": list(body)[:_MAX_PARAMETERS]}
+    complete = max(len(query), len(body)) <= _MAX_PARAMETERS and not any(
+        len(row[6]) >= RAW_LIMIT or row[3].count("&") >= _MAX_FIELDS for row in newest
+    )
+    names = {"query": list(query)[:_MAX_PARAMETERS], "body": list(body)[:_MAX_PARAMETERS]}
+    return names, complete
 
 
 def _pairs(text: str) -> list[tuple[str, str]]:
-    try:
-        return parse_qsl(text, keep_blank_values=True, max_num_fields=1000)
-    except ValueError:
-        return []
+    first = "&".join(text.split("&", _MAX_FIELDS)[:_MAX_FIELDS])
+    return parse_qsl(first, keep_blank_values=True)
 
 
 def _body_names(head: bytes, content: bytes) -> list[str]:

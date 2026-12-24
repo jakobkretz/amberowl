@@ -26,11 +26,12 @@ from strix.tools.proxy.sandbox_backend import SandboxBackend
 
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable
+    from collections.abc import Awaitable, Callable
 
     from agents.sandbox.session import BaseSandboxSession
 
     from strix.runtime.status import StatusSink
+    from strix.tools.proxy.sandbox_backend import Channel
 
 
 logger = logging.getLogger(__name__)
@@ -44,6 +45,16 @@ _UPSTREAM_RE = re.compile(r"[A-Za-z0-9.-]+:\d{1,5}")
 
 
 _SESSION_CACHE: dict[str, dict[str, Any]] = {}
+
+
+def _channels(session: BaseSandboxSession) -> Callable[..., Awaitable[Channel]]:
+    async def open_one(*command: str) -> Channel:
+        from strix.runtime.docker_client import open_channel  # noqa: PLC0415
+
+        return await open_channel(session, *command)
+
+    return open_one
+
 
 # Manifest root inside the container; entry keys hang off this path.
 _WORKSPACE_ROOT = "/workspace"
@@ -387,7 +398,7 @@ async def create_or_reuse(
         bundle = {
             "client": DeferredSandboxClient(deferred),
             "session": deferred,
-            "proxy": SandboxBackend(deferred) if proxy else None,
+            "proxy": SandboxBackend(_channels(deferred)) if proxy else None,
         }
         _SESSION_CACHE[scan_id] = bundle
         logger.info("Sandbox session for scan %s deferred and cached", scan_id)
@@ -397,7 +408,7 @@ async def create_or_reuse(
     bundle = {
         "client": client,
         "session": session,
-        "proxy": SandboxBackend(session) if proxy else None,
+        "proxy": SandboxBackend(_channels(session)) if proxy else None,
     }
     _SESSION_CACHE[scan_id] = bundle
     logger.info("Sandbox session for scan %s ready and cached", scan_id)
@@ -446,6 +457,8 @@ async def cleanup(scan_id: str) -> None:
         return
 
     client = bundle["client"]
+    if bundle.get("proxy") is not None:
+        bundle["proxy"].close()
     try:
         await client.delete(bundle["session"])
         logger.info("Cleaned up sandbox session for scan %s", scan_id)

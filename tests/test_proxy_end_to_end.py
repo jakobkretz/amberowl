@@ -6,14 +6,16 @@ Only the container is missing: ``LocalSandbox`` runs here what would run in ther
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import socket
+import sqlite3
 import subprocess
 import sys
 import threading
-import time
+from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -94,7 +96,7 @@ def _browse(sandbox: LocalSandbox, port: int, path: str, headers: str = "", body
 async def _say(sandbox: LocalSandbox, tool: Any, **arguments: Any) -> dict[str, Any]:
     encoded = json.dumps(arguments)
     ctx = ToolContext(
-        {"proxy": SandboxBackend(cast("Any", sandbox)), "agent_id": "a", "coverage_tools": False},
+        {"proxy": SandboxBackend(sandbox.open_channel), "agent_id": "a", "coverage_tools": False},
         tool_name=tool.name,
         tool_call_id="c1",
         tool_arguments=encoded,
@@ -217,7 +219,7 @@ print(json.dumps({{
 
 async def test_agents_and_traffic_at_the_same_time(sandbox: LocalSandbox, shop: int) -> None:
     _browse(sandbox, shop, "/first")
-    backend = SandboxBackend(cast("Any", sandbox))
+    backend = SandboxBackend(sandbox.open_channel)
     target = Target("127.0.0.1", shop, is_tls=False)
 
     def load() -> None:
@@ -243,7 +245,7 @@ async def test_agents_and_traffic_at_the_same_time(sandbox: LocalSandbox, shop: 
 
 
 async def test_a_large_request_and_a_large_answer(sandbox: LocalSandbox, shop: int) -> None:
-    backend = SandboxBackend(cast("Any", sandbox))
+    backend = SandboxBackend(sandbox.open_channel)
     body = b"x" * 400_000
     raw = b"POST /big HTTP/1.1\r\nHost: x\r\nContent-Length: 400000\r\n\r\n" + body
     outcome = await backend.replay(raw, Target("127.0.0.1", shop, is_tls=False))
@@ -262,7 +264,7 @@ async def test_a_proxy_that_is_down_is_named(
         sandbox, "python", lambda code, *a: real("proxy_api._START_SECONDS = 0.2; " + code, *a)
     )
     with pytest.raises(ProxyError, match="did not start"):
-        await SandboxBackend(cast("Any", sandbox)).list_scopes()
+        await SandboxBackend(sandbox.open_channel).list_scopes()
 
 
 async def test_a_restarted_proxy_continues_the_history(
@@ -287,17 +289,133 @@ def test_the_modules_of_the_image_need_nothing_else(tmp_path: Path) -> None:
     assert done.returncode == 0, done.stderr
 
 
-async def test_a_call_answers_quickly(sandbox: LocalSandbox, shop: int) -> None:
-    """Each call starts Python in the sandbox: its imports must stay few."""
+async def test_a_call_starts_no_program(sandbox: LocalSandbox, shop: int) -> None:
     _browse(sandbox, shop, "/")
-    backend = SandboxBackend(cast("Any", sandbox))
-    await backend.list_requests()
-    times = []
-    for _ in range(5):
-        started = time.perf_counter()
+    backend = SandboxBackend(sandbox.open_channel)
+    for _ in range(20):
         await backend.list_requests()
-        times.append(time.perf_counter() - started)
-    assert min(times) < 1
+    assert len(sandbox.programs) == 1
+
+
+async def test_a_search_that_hangs_is_ended(sandbox: LocalSandbox, shop: int) -> None:
+    """Python cannot interrupt a regular expression, so the process has to end."""
+    _browse(sandbox, shop, f"/{'a' * 60}")
+    backend = SandboxBackend(sandbox.open_channel)
+    with pytest.raises(ProxyError, match="longer than 1 seconds"):
+        await backend._call("list_requests", seconds=1, filter_='path~"(a+)+$b"')
+    sandbox.programs[0].wait(10)
+    assert (await backend.list_requests()).total == 1
+
+
+async def test_an_agent_may_end_every_python(sandbox: LocalSandbox, shop: int) -> None:
+    _browse(sandbox, shop, "/")
+    backend = SandboxBackend(sandbox.open_channel)
+    await backend.list_requests()
+    sandbox.programs[0].kill()
+    sandbox.programs[0].wait(10)
+    assert (await backend.list_requests()).total == 1
+
+
+async def test_the_index_is_kept_current_and_repaired(sandbox: LocalSandbox, shop: int) -> None:
+    file = sandbox.history.with_name("history-index.db")
+
+    async def indexed(count: int) -> None:
+        async with asyncio.timeout(20):
+            while True:
+                with contextlib.suppress(sqlite3.Error), closing(sqlite3.connect(file)) as raw:
+                    if raw.execute("SELECT indexed FROM state").fetchone() == (count,):
+                        return
+                await asyncio.sleep(0.05)
+
+    _browse(sandbox, shop, "/one")
+    file.write_bytes(b"no database" * 1000)
+    sandbox.start("index")
+    await indexed(1)
+    _browse(sandbox, shop, "/two")
+    await indexed(2)
+    assert (await SandboxBackend(sandbox.open_channel).list_requests(filter_="/two")).total == 1
+
+
+async def test_everything_goes_through_the_upstream_proxy(
+    tmp_path: Path, proxy_program: Path, shop: int
+) -> None:
+    with (
+        running_proxy(tmp_path / "out", proxy_program) as out,
+        running_proxy(tmp_path / "in", proxy_program, f"127.0.0.1:{out.port}") as inner,
+    ):
+        _browse(inner, shop, "/browsed")
+        await _say(
+            inner, tools.repeat_request, request_id="1", modifications={"params": {"again": "1"}}
+        )
+        seen = await _say(out, tools.list_requests, sort_order="asc")
+        paths = [(entry["request"]["path"], entry["request"]["query"]) for entry in seen["entries"]]
+    assert paths == [("/browsed", ""), ("/browsed", "again=1")]
+
+
+async def test_every_call_does_what_it_is_asked(sandbox: LocalSandbox, shop: int) -> None:
+    for number in range(35):
+        _browse(sandbox, shop, f"/{'x' * (40 - number)}")
+    backend = SandboxBackend(sandbox.open_channel)
+    order: Any = {"sort_by": "response_size", "sort_order": "asc"}
+    sizes, after = [], None
+    while True:
+        page = await backend.list_requests(first=10, after=after, **order)
+        assert len(page.rows) <= 10
+        sizes += [row.response.length for row in page.rows if row.response]
+        after = page.end_cursor
+        if not page.has_next:
+            break
+    assert len(sizes) == 35
+    assert sizes == sorted(sizes)
+    root = f"http://127.0.0.1:{shop}/"
+    assert len((await backend.sitemap(parent_id=root, page=2))["entries"]) == 5
+
+    assert await backend.existing_ids(["1", "999", "x"]) == {"1"}
+    (raw,) = await backend.list_raw_requests("", first=1)
+    assert (raw.id, raw.raw[:5]) == ("35", b"GET /")
+
+    made = await backend.create_scope("a", allowlist=["a.*"])
+    changed = await backend.update_scope(made.id, "b", allowlist=["b.*"], denylist=["c.*"])
+    assert (changed.name, changed.allowlist, changed.denylist) == ("b", ["b.*"], ["c.*"])
+    assert await backend.get_scope(made.id) == changed
+    assert await backend.list_scopes() == [changed]
+    await backend.delete_scope(made.id)
+    assert await backend.get_scope(made.id) is None
+
+
+@pytest.mark.parametrize(
+    ("script", "problem"),
+    [("echo no history >&2; exit 1", "The sender failed: no history"), ("sleep 5", "did not end")],
+)
+async def test_a_sender_that_fails_is_no_answer(
+    sandbox: LocalSandbox, monkeypatch: pytest.MonkeyPatch, script: str, problem: str
+) -> None:
+    broken = sandbox.history.with_name("sender")
+    broken.write_text(f"#!/bin/sh\n{script}\n")
+    broken.chmod(0o700)
+    sandbox.program = broken
+    real = sandbox.python
+    monkeypatch.setattr(
+        sandbox, "python", lambda code, *a: real("proxy_api._SENDER_SECONDS = 0.5; " + code, *a)
+    )
+    with pytest.raises(ProxyError, match=problem):
+        await SandboxBackend(sandbox.open_channel).replay(b"GET /", Target("a", 80, is_tls=False))
+
+
+async def test_a_request_recorded_in_part_is_not_repeated(sandbox: LocalSandbox, shop: int) -> None:
+    """The proxy, the tools and the scripts have to agree on how that is noted."""
+    _browse(sandbox, shop, "/upload", body="x" * (10 * 1024 * 1024 + 1))
+    refused = await _say(sandbox, tools.repeat_request, request_id="1")
+    assert "not complete" in refused["error"]
+    said = sandbox.run(
+        """
+try:
+    repeat_request(1)
+except Exception as problem:
+    print(problem)
+"""
+    )
+    assert "not complete" in said
 
 
 async def test_stored_secrets_are_filled_in_and_never_shown(
@@ -328,7 +446,7 @@ async def test_stored_secrets_are_filled_in_and_never_shown(
         },
     )
     number = json.loads(replay)["request_id"]
-    exchange = await SandboxBackend(cast("Any", sandbox)).get_exchange(number)
+    exchange = await SandboxBackend(sandbox.open_channel).get_exchange(number)
     assert exchange is not None
     assert exchange.request_raw is not None
     head, _, body = exchange.request_raw.partition(b"\r\n\r\n")
@@ -358,8 +476,7 @@ async def test_a_large_upload_is_repeated_whole(sandbox: LocalSandbox, shop: int
         sandbox, tools.repeat_request, request_id="1", modifications={"headers": {"X-User": "b"}}
     )
     assert replay["success"] is True, replay
-    sent = await SandboxBackend(cast("Any", sandbox)).get_exchange(replay["request_id"])
+    sent = await SandboxBackend(sandbox.open_channel).get_exchange(replay["request_id"])
     assert sent is not None
     assert (sent.request_raw or b"").endswith(b"\r\n\r\n" + body.encode())
     assert sent.note is None
-    assert list(sandbox.modules.parent.glob(".proxy-call-*")) == []

@@ -47,8 +47,13 @@ CREATE TABLE IF NOT EXISTS exchanges (
     request_raw BLOB NOT NULL,
     response_raw BLOB
 );
-CREATE INDEX IF NOT EXISTS exchanges_by_time ON exchanges (created_at, id);
-CREATE INDEX IF NOT EXISTS exchanges_by_host ON exchanges (host COLLATE NOCASE, created_at, id);
+CREATE INDEX IF NOT EXISTS exchanges_by_time ON exchanges (
+    created_at, id, status, method, response_length, roundtrip_ms, source, protocol
+);
+CREATE INDEX IF NOT EXISTS exchanges_by_host ON exchanges (
+    host COLLATE NOCASE, created_at, id, status, method, response_length, roundtrip_ms,
+    source, protocol
+);
 CREATE TABLE IF NOT EXISTS scopes (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL,

@@ -143,6 +143,29 @@ def test_an_endpoint_names_its_inputs(
     assert entry["related_requests"]["requests"][0]["query"] == "q=1&empty"
 
 
+@pytest.mark.parametrize(
+    "body",
+    ["&".join(f"f{n}=1" for n in range(1500)), "a=1&b=" + "x" * 70_000],
+    ids=["many fields", "large body"],
+)
+def test_inputs_that_were_not_all_read_are_no_secret(
+    traffic: StoreBackend, store: HistoryStore, body: str
+) -> None:
+    form = "Content-Type: application/x-www-form-urlencoded"
+    traffic.add(f"POST /form HTTP/1.1\r\n{form}\r\n\r\n{body}")
+    entry = store.sitemap_entry("POST https://shop.test/form")["entry"]
+    assert entry["parameters"]["body"][0] == body.partition("=")[0]
+    assert "may be more inputs" in entry["parameters_note"]
+    traffic.add(f"POST /small HTTP/1.1\r\n{form}\r\n\r\na=1")
+    small = store.sitemap_entry("POST https://shop.test/small")["entry"]
+    assert "parameters_note" not in small
+
+
+def test_websocket_messages_are_no_endpoints(traffic: StoreBackend, store: HistoryStore) -> None:
+    traffic.add("GET /ws HTTP/1.1\r\n\r\n", protocol="websocket", method="WEBSOCKET")
+    assert store.sitemap()["entries"] == []
+
+
 def test_a_folder_does_not_swallow_its_neighbours(
     traffic: StoreBackend, store: HistoryStore
 ) -> None:

@@ -2,8 +2,9 @@
 
     from proxy_api import list_requests, view_request, repeat_request
 
-The host runs this file too: ``proxy_api.py call ...`` answers one call of the proxy
-tools as JSON (see ``sandbox_backend.py``). Only the standard library is used.
+The host runs this file too: ``proxy_api.py serve`` answers the calls of the proxy tools
+(see ``sandbox_backend.py``), and ``proxy_api.py index`` keeps the search index current.
+Only the standard library is used.
 """
 
 from __future__ import annotations
@@ -12,6 +13,7 @@ import base64
 import dataclasses
 import json
 import os
+import signal
 import socket
 import subprocess
 import sys
@@ -20,7 +22,6 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
-from strix.core.scope_policy import connection_refusal
 from strix.tools.proxy.backend import (
     Exchange,
     HistoryPage,
@@ -103,9 +104,6 @@ def repeat_request(
 
 def send_request(raw: bytes, *, host: str, port: int, is_tls: bool) -> ReplayOutcome:
     """Send exactly these bytes, valid HTTP or not, and record the exchange."""
-    refused = connection_refusal(host, port)
-    if refused:
-        raise ProxyError(f"Not sent: {refused}")
     target = f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
     history = os.environ.get("AMBEROWL_HISTORY", str(HISTORY))
     command = [os.environ.get("AMBEROWL_PROXY", _SENDER), "send", "-history", history]
@@ -178,7 +176,7 @@ def scope_rules(
         return None
 
 
-# --- one call of the host ---
+# --- calls of the host ---
 
 
 def _wait_for_proxy() -> None:
@@ -194,15 +192,14 @@ def _wait_for_proxy() -> None:
             return
 
 
-def _call(method: str, arguments: dict[str, Any]) -> Any:
+def _call(store: HistoryStore, method: str, arguments: dict[str, Any]) -> Any:
     if method == "wait":
         return _wait_for_proxy()
     if method == "replay":
         target = Target(**arguments["target"])
         raw = base64.b64decode(arguments["raw"])
         return send_request(raw, host=target.host, port=target.port, is_tls=target.is_tls)
-    with _store() as store:
-        return getattr(store, method)(**arguments)
+    return getattr(store, method)(**arguments)
 
 
 def _as_json(value: Any) -> Any:
@@ -217,23 +214,38 @@ def _as_json(value: Any) -> Any:
     raise TypeError(type(value).__name__)
 
 
+def _serve() -> None:
+    """Answer one call after the other, each a line of JSON, until the host is gone.
+
+    The empty line before an answer tells the host that the call has begun.
+    """
+    with _store() as store:
+        for line in sys.stdin.buffer:
+            sys.stdout.write("\n")
+            sys.stdout.flush()
+            asked = json.loads(line)
+            # Ends the process even inside a regular expression, which no exception could.
+            signal.alarm(asked["seconds"])
+            answer: dict[str, Any]
+            try:
+                answer = {"result": _call(store, asked["method"], asked["arguments"])}
+            except ProxyError as exc:
+                answer = {"error": str(exc)}
+            text = json.dumps(answer, default=_as_json)
+            signal.alarm(0)
+            sys.stdout.write(f"{text}\n")
+            sys.stdout.flush()
+
+
 def main(arguments: list[str]) -> int:
-    if len(arguments) < 2 or arguments[0] != "call":
-        sys.stderr.write("usage: proxy_api.py call BASE64... | @FILE\n")
-        return 2
-    if arguments[1].startswith("@"):
-        file = Path(arguments[1][1:])
-        text = file.read_bytes()
-        file.unlink()
+    if arguments == ["serve"]:
+        _serve()
+    elif arguments == ["index"]:
+        with _store() as store:
+            store.keep_indexed()
     else:
-        text = base64.b64decode("".join(arguments[1:]))
-    asked = json.loads(text)
-    answer: dict[str, Any]
-    try:
-        answer = {"result": _call(asked["method"], asked["arguments"])}
-    except ProxyError as exc:
-        answer = {"error": str(exc)}
-    json.dump(answer, sys.stdout, default=_as_json)
+        sys.stderr.write("usage: proxy_api.py serve | index\n")
+        return 2
     return 0
 
 

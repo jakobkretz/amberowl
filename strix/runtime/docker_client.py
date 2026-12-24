@@ -55,6 +55,7 @@ from requests.exceptions import RequestException
 
 from strix.core.scope_policy import scan_scope
 from strix.runtime import scope_warden
+from strix.runtime.deferred_session import DeferredSandboxSession
 
 
 logger = logging.getLogger(__name__)
@@ -273,8 +274,63 @@ def _apply_run_labels(create_kwargs: dict[str, Any]) -> None:
         labels["strix-run-type"] = run_type
 
 
+class ProgramChannel:
+    """The input and output of a program that runs in the sandbox. Its methods block."""
+
+    def __init__(self, stream: Any) -> None:
+        self._stream = stream
+        self._socket = stream.raw_sock
+        self._kind = 0
+        self._left = 0  # bytes of the frame that is being read
+        self.errors = b""
+
+    def send(self, data: bytes, seconds: float) -> None:
+        self._socket.settimeout(seconds)
+        self._socket.sendall(data)
+
+    def receive(self, seconds: float) -> bytes:
+        """The next piece of its output, or nothing after its end."""
+        self._socket.settimeout(seconds)
+        while True:
+            if not self._left:
+                head = b""
+                while len(head) < 8:  # Docker's frame: 1 output or 2 errors, then the length
+                    piece = self._socket.recv(8 - len(head))
+                    if not piece:
+                        return b""
+                    head += piece
+                self._kind, self._left = head[0], int.from_bytes(head[4:])
+                continue
+            piece = bytes(self._socket.recv(min(self._left, 1 << 20)))
+            if not piece:
+                return b""
+            self._left -= len(piece)
+            if self._kind == 1:
+                return piece
+            self.errors = (self.errors + piece)[-4096:]
+
+    def close(self) -> None:
+        with contextlib.suppress(Exception):
+            self._stream.close()
+
+
+async def open_channel(session: Any, *command: str) -> ProgramChannel:
+    """Start ``command`` in the sandbox of ``session`` and talk with it."""
+    if isinstance(session, DeferredSandboxSession):
+        session = await session.resolve()
+    while not isinstance(session, StrixDockerSandboxSession):
+        session = session._inner
+    return await asyncio.to_thread(session.start_program, command)
+
+
 class StrixDockerSandboxSession(DockerSandboxSession):
     sandbox_network: str = ""
+
+    def start_program(self, command: tuple[str, ...]) -> ProgramChannel:
+        client = self._container.client
+        assert client is not None
+        started = client.api.exec_create(self._container.id, list(command), stdin=True)
+        return ProgramChannel(self._start_exec_socket(api=client.api, exec_id=started["Id"]))
 
     async def _exec_run(
         self,

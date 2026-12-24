@@ -133,13 +133,18 @@ func (p *proxy) send(host string, port int, isTLS bool, request []byte, limit ti
 			}
 		}
 	})
-	elapsed = p.exchange(host, port, isTLS, request, limit)
+	var notes []string
+	elapsed = p.exchange(host, port, isTLS, request, limit, func(note string) { notes = append(notes, note) })
 	close(p.out.finished)
 	collecting.Wait()
+	if len(exchanges) > 0 {
+		exchanges[0].notes = append(exchanges[0].notes, notes...)
+	}
 	return exchanges, left, elapsed
 }
 
-func (p *proxy) exchange(host string, port int, isTLS bool, request []byte, limit time.Duration) time.Duration {
+// exchange calls differs with everything that did not reach the target as it is written.
+func (p *proxy) exchange(host string, port int, isTLS bool, request []byte, limit time.Duration, differs func(string)) time.Duration {
 	begun := time.Now()
 	conn, protocol, err := p.open(host, port, isTLS, wantsHTTP2(request))
 	if err != nil {
@@ -156,7 +161,7 @@ func (p *proxy) exchange(host string, port int, isTLS bool, request []byte, limi
 		next := newHTTP2(s)
 		next.client.skip, next.noPush = len(preface), true
 		s.reader = next
-		err = sendHTTP2(&watched{conn, s}, request, isTLS)
+		err = sendHTTP2(&watched{conn, s}, request, isTLS, differs)
 		elapsed := time.Since(begun)
 		s.end(err == nil, reasonOf(err, limit, elapsed))
 		return elapsed
@@ -164,9 +169,20 @@ func (p *proxy) exchange(host string, port int, isTLS bool, request []byte, limi
 	if wantsHTTP2(request) {
 		line, rest, _ := bytes.Cut(request, []byte("\n"))
 		request = slices.Concat(line[:bytes.LastIndexByte(line, ' ')], []byte(" HTTP/1.1\r\n"), rest)
+		differs("the target does not speak HTTP/2, so the request was sent as HTTP/1.1")
 	}
 	s.see(true, request)
-	go func() { _, _ = conn.Write(request) }() // the target may answer before it has read everything
+	written := make(chan int, 1)
+	go func() { // the target may answer before it has read everything
+		n, _ := conn.Write(request)
+		written <- n
+	}()
+	defer func() {
+		conn.Close()
+		if n := <-written; n < len(request) {
+			differs(fmt.Sprintf("the target took only the first %d of the %d bytes of the request", n, len(request)))
+		}
+	}()
 	surplus, err := readAnswers(&watched{conn, s}, s)
 	elapsed := time.Since(begun)
 	if err == nil && (surplus || maySplit.Match(request)) && end.Reset(moreTime) {
@@ -263,18 +279,22 @@ func wantsHTTP2(request []byte) bool {
 	return bytes.HasSuffix(line, []byte(" HTTP/2")) || bytes.HasSuffix(line, []byte(" HTTP/2.0"))
 }
 
-// forHTTP1 are headers that HTTP/2 does not allow. The history does not hold them for HTTP/2.
-var forHTTP1 = map[string]bool{"connection": true, "keep-alive": true, "proxy-connection": true, "transfer-encoding": true, "upgrade": true}
-
-// requestFieldsOf turns a request written like HTTP/1 into the fields of HTTP/2.
-func requestFieldsOf(head []byte, scheme string) []hpack.HeaderField {
+// requestFieldsOf turns a request written like HTTP/1 into the fields of HTTP/2. Headers that
+// HTTP/2 forbids stay in: whoever writes them wants to know what the target does with them.
+func requestFieldsOf(head []byte, scheme string, differs func(string)) []hpack.HeaderField {
 	method, path := requestLine(head)
 	authority := ""
 	var others []hpack.HeaderField
 	for i, line := range strings.Split(string(head), "\n") {
 		name, value, ok := strings.Cut(strings.TrimRight(line, "\r"), ":")
 		name = strings.ToLower(strings.TrimSpace(name))
-		if i == 0 || !ok || forHTTP1[name] {
+		if i == 0 {
+			continue
+		}
+		if !ok {
+			if strings.TrimSpace(line) != "" {
+				differs(fmt.Sprintf("HTTP/2 cannot carry the line %.80q, so it was not sent", strings.TrimRight(line, "\r")))
+			}
 			continue
 		}
 		value = strings.Trim(value, " \t")
@@ -291,7 +311,7 @@ func requestFieldsOf(head []byte, scheme string) []hpack.HeaderField {
 }
 
 // sendHTTP2 sends the request as the only stream of a connection and reads its answer.
-func sendHTTP2(conn io.ReadWriter, request []byte, isTLS bool) error {
+func sendHTTP2(conn io.ReadWriter, request []byte, isTLS bool, differs func(string)) error {
 	const stream, window = 1, 1 << 30
 	head, body := request, []byte(nil)
 	if end := headEnd(request, 0); end >= 0 {
@@ -303,7 +323,7 @@ func sendHTTP2(conn io.ReadWriter, request []byte, isTLS bool) error {
 	}
 	var block bytes.Buffer
 	encoder := hpack.NewEncoder(&block)
-	for _, field := range requestFieldsOf(head, scheme) {
+	for _, field := range requestFieldsOf(head, scheme, differs) {
 		if err := encoder.WriteField(field); err != nil {
 			return err
 		}
@@ -331,12 +351,18 @@ func sendHTTP2(conn io.ReadWriter, request []byte, isTLS bool) error {
 	}
 	// What the target lets us send: on the connection, on the stream, and for new streams.
 	all, one, initial := int64(65535), int64(65535), int64(65535)
-	ends := false // whether the header fields of the answer are the end of it
+	whole := len(body)
+	defer func() {
+		if len(body) > 0 {
+			differs(fmt.Sprintf("only the first %d of the %d bytes of the body were sent", whole-len(body), whole))
+		}
+	}()
+	ends, stopped := false, false // whether the header fields of the answer are the end of it, and whether the target takes no more
 	for {
-		for len(body) > 0 && all > 0 && one > 0 {
+		for !stopped && len(body) > 0 && all > 0 && one > 0 {
 			n := int(min(int64(len(body)), all, one, int64(size)))
 			if err := framer.WriteData(stream, n == len(body), body[:n]); err != nil {
-				body = nil // the answer may be there already
+				stopped = true // the answer may be there already
 				break
 			}
 			body, all, one = body[n:], all-int64(n), one-int64(n)

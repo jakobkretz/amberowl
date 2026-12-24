@@ -308,3 +308,16 @@ def test_requests_for_hints_come_without_long_bodies(store: HistoryStore) -> Non
     store.record(replace(_entry(), raw=b"x" * 100_000))
     (found,) = store.list_raw_requests("host=shop.test", first=5)
     assert len(found.raw) == 64 * 1024
+
+
+def test_a_cut_address_says_so(store: HistoryStore) -> None:
+    store.record(replace(_entry(path="/" + "p" * 5000), query="q" * 4000))
+    (row,) = store.list_requests().rows
+    assert row.request.path == "/" + "p" * 3999 + " (cut)"
+    assert row.request.query == "q" * 4000
+
+
+def test_raw_requests_come_newest_first(store: HistoryStore) -> None:
+    for moment in (3.0, 1.0, 2.0):
+        store.record(replace(_entry(), created_at=moment))
+    assert [found.id for found in store.list_raw_requests("", first=2)] == ["1", "3"]

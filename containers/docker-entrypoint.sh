@@ -49,6 +49,9 @@ if [ "$PROXY_READY" = false ]; then
 fi
 echo "The proxy is ready."
 
+# The index makes searches fast. It must not slow the traffic, so everything else goes first.
+(while true; do nice -n 19 /usr/bin/python3 /opt/strix-python/proxy_api.py index >>"$PROXY_LOG" 2>&1 || true; sleep 5; done) &
+
 echo "Configuring system-wide proxy settings..."
 
 cat << EOF | sudo tee /etc/profile.d/proxy.sh
