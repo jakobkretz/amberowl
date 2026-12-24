@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """Scan-flow fixes from reviewing a full authenticated run.
 
 - auth profile URLs reach a host-local target from the sandbox,

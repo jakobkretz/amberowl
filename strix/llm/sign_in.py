@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """Wait inside a tool until the operator has signed in to the model provider again.
 
 The agent loop parks an agent whose own model call fails. Tools call a model as

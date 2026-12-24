@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """Network-level enforcement of ``--hard-scope`` for the Docker sandbox.
 
 The sandbox runs without NET_ADMIN and NET_RAW, so nothing in it (not even

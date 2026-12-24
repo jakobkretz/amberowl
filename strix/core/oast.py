@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """Out-of-band (OAST) helper for blind vulnerabilities, built on interactsh.
 
 ``interactsh-client`` ships in the sandbox image, but run directly it blocks

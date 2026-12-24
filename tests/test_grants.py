@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """Tests for ``grants``: what a confirmed finding gives the attacker."""
 
 from __future__ import annotations

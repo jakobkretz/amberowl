@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """Results of a re-test as the page shows them: one row per finding of the earlier run."""
 
 from __future__ import annotations

@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """Target facts: what the target is built from, kept for the next scan of it.
 
 ``record_target_fact`` stores one observed fact about a target (its framework,

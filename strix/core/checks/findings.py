@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """Findings the output of a fixed check proves by itself, written from templates.
 
 No model is involved: text and severity are the same in every scan. Everything that

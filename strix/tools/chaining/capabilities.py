@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """What a confirmed finding gives the attacker, as a small validated vocabulary.
 
 A confirmed finding is often the input for the next step of an attack, not its

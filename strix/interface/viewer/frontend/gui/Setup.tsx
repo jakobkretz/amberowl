@@ -1,3 +1,4 @@
+// Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 import { Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Check, LoaderCircle, Play } from "lucide-react";
 import { Accounts, accountsAsked, asSent, type Draft } from "./Accounts";

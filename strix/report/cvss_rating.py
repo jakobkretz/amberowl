@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """Which CVSS version rates findings, and the reasoning behind each vector.
 
 CVSS 4.0 is the default; ``--cvss-version 3.1`` (or ``STRIX_CVSS_VERSION``)

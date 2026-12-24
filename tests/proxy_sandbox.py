@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """The proxy side of the sandbox on this computer: the real programs, no container."""
 
 from __future__ import annotations

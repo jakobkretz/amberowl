@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """Test accounts typed into the start page, kept as an auth profile file like ``--auth-profile``.
 
 The file is what a resumed run reads again, so it holds the passwords. It lies outside the

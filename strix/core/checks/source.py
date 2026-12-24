@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """Known flaws in dependencies (trivy) and secrets (gitleaks) in source code.
 
 No finding: whether the application uses the flawed part, and whether a secret is real,

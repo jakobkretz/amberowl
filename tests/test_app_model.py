@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """App model: invariants expand into hypotheses, which become open coverage rows."""
 
 from __future__ import annotations

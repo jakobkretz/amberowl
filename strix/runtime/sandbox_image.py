@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """Builds the default sandbox image on this computer.
 
 amberowl publishes no image: the upstream image contains a proxy that may not be

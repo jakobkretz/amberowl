@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """The A/B bench runner and the STRIX_DISABLED_TOOLS switch it relies on.
 
 No LLM and no Docker: a fake scan talks to the real bench_shop the runner

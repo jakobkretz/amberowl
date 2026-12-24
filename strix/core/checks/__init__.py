@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """Fixed checks: standard tests that run in every scan without an agent or a model."""
 
 from strix.core.checks.run import (

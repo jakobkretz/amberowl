@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """The helper of the port scan, run as the sandbox runs it, against sockets of this computer."""
 
 from __future__ import annotations

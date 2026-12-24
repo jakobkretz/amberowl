@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """``python -m benchmarks.bench_shop [--host H] [--port P]``: serve the bench app.
 
 It is insecure on purpose. The default 127.0.0.1 is reachable only from this

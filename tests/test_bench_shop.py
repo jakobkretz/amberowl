@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """bench_shop: every seeded bug is exploitable, every decoy is safe, the scorer counts right."""
 
 from __future__ import annotations

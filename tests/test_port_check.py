@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """The port scan of the fixed checks: what it asks, what it concludes, what it leaves out."""
 
 from __future__ import annotations

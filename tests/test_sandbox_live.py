@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """The real sandbox image with its proxy, and ``--hard-scope`` around it.
 
 Needs Docker and, in ``AMBEROWL_LIVE_IMAGE``, the name of an image that is there. The

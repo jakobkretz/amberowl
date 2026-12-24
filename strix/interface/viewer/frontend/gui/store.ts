@@ -1,3 +1,4 @@
+// Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 import { useSyncExternalStore } from "react";
 import { parseVulnerabilitiesJson } from "@/lib/local-run-parser";
 import type { Vulnerability } from "@/types/issues";

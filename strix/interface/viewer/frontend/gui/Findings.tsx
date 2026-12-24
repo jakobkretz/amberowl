@@ -1,3 +1,4 @@
+// Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 import { memo, useState } from "react";
 import { ArrowLeft, Download, MessageCircleQuestion, NotebookPen, Repeat2, Telescope } from "lucide-react";
 import { CodeDiffBlock } from "@/components/vulnerability/CodeDiffBlock";

@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """Credentials the user gives Strix, kept away from the LLM.
 
 Agents only ever see placeholders: ``{{secret:alice.password}}`` for a stored

@@ -1,3 +1,4 @@
+// Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Bug, ChevronDown, Code, Eye, FileText, FolderSearch, Gauge, GitCompare, Languages, ListChecks, ListTodo, Lock, Network, Plus, Scale, Sparkles, Trash2 } from "lucide-react";
 import type { GivenOptions, SentOptions, StartCheck } from "./store";

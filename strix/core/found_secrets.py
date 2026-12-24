@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """Secrets a scan finds in the target, kept out of the model context and the reports.
 
 High-confidence formats (cloud keys, private keys, vendor tokens) seen in tool

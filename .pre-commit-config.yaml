@@ -25,6 +25,12 @@ repos:
         types_or: [python, pyi]
         files: ^(strix|tests)/
         require_serial: true
+      - id: file-notices
+        name: notices at the top of the files
+        entry: python3 scripts/file_notices.py --check
+        language: system
+        pass_filenames: false
+        always_run: true
 
   # Built-in hooks for basic file checks
   - repo: https://github.com/pre-commit/pre-commit-hooks

@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """Run the fixed checks beside the agents and hand over what they found.
 
 The checks start with the sandbox and cost no tokens. Proven results are filed as

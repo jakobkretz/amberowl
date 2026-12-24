@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """The local web GUI: who may connect, what a tab may do, and how the scan outlives it."""
 
 from __future__ import annotations

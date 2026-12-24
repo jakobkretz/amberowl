@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """TLS protocols, certificate and known weaknesses, measured with testssl.sh."""
 
 from __future__ import annotations

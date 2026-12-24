@@ -1,3 +1,4 @@
+// Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 import { changed, saveReview, store, type Review } from "./store";
 
 /** The entry for notes about the scan itself. */

@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """Leads of the local web GUI: access comparisons and anomalies that are no findings yet."""
 
 from __future__ import annotations

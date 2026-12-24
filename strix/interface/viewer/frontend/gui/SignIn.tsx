@@ -1,3 +1,4 @@
+// Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 import { useRef, useState } from "react";
 import { KeyRound, LoaderCircle } from "lucide-react";
 import { cancelSignIn, resumeAfterSignIn, signInAgain, type LostSignIn, type SignInPlace } from "./store";

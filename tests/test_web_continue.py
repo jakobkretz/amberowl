@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """A stored scan goes on from the start page, with its own options."""
 
 from __future__ import annotations

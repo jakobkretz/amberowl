@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """The newest rules for one scan (``--fresh-rules``) instead of those in the sandbox image.
 
 They come from GitHub to this computer, never from inside the sandbox, and nothing about

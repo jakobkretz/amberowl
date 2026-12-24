@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """What each scan depth asks the fixed checks for, and what changes with a level."""
 
 from __future__ import annotations

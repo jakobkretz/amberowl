@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """``ProxyBackend`` on the proxy and the history in the sandbox.
 
 ``python3 -m owlpellet serve`` runs in the sandbox and answers calls on its input and output. So

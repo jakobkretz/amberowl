@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """Machine-checked evidence for a vulnerability report.
 
 An agent may cite an out-of-band callback tag (``oast_tags``) or a request it

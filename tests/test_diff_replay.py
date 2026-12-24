@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """diff_replay: response comparison, the engine against bench_shop, and the tool wrapper."""
 
 from __future__ import annotations

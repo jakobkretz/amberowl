@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """An image pulled by digest gets its tag locally, without ever stopping a scan."""
 
 from __future__ import annotations

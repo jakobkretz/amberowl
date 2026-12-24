@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """Secrets found in the target never reach the model or a report in full."""
 
 from __future__ import annotations

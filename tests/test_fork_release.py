@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """scripts/fork-release.sh, run against a fake ``gh`` that logs its calls."""
 
 import os

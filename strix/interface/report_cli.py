@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """``strix report [RUN] --format html|pdf|docx``: export a run's report.
 
 HTML is the self-contained ``report.html`` (also written at every save).

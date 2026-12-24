@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """Send one request many times at the same instant, to test race conditions.
 
 Placed in every sandbox as /workspace/.strix/race/race.py (see strix/core/race.py).

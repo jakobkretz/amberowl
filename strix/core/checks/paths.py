@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """Search for paths of a website that nothing links to, with word lists and ffuf.
 
 ffuf only fetches. What an answer means is judged here: many sites answer every address

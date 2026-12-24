@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """Tokenizer files for LiteLLM on Windows."""
 
 from __future__ import annotations

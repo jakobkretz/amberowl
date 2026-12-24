@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """The small HTTP client the fixed checks run inside the sandbox.
 
 It only fetches: everything is judged on the host, by functions that need no network.

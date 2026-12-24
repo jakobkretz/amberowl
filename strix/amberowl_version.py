@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """Version of amberowl, this fork of Strix, shown beside the upstream Strix version.
 
 The upstream version (``version`` in pyproject.toml) stays untouched; the

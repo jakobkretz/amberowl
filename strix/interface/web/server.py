@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """Loopback HTTP and WebSocket server behind ``strix gui``.
 
 The scanned application may itself run on another port of this machine, and

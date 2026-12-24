@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """The recorded traffic for tests of the tools: a real history, without a sandbox."""
 
 from __future__ import annotations

@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """What a report's machine-checked evidence changes outside the report.
 
 Two follow-ups of a filed report, both best effort:

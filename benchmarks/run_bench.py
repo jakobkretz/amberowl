@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """A/B benchmark: real Strix scans of bench_shop, with and without tools.
 
 ``python -m benchmarks.run_bench --variants full,baseline --repeats 3

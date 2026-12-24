@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """Client-facing rendering of machine-checked evidence on a report.
 
 The report tool (``strix.tools.reporting.machine_evidence``) stores a snapshot

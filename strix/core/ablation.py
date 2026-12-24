@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """Tools a benchmark run may switch off, to measure what they add.
 
 ``STRIX_DISABLED_TOOLS=diff_replay,probe_anomalies`` leaves those tools out of

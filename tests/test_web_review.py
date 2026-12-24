@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """Notes, status and report downloads of the local web GUI."""
 
 from __future__ import annotations

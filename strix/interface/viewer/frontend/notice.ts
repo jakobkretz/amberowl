@@ -1,3 +1,4 @@
+// Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 import type { Plugin } from "vite";
 
 // The Apache License asks for a notice in modified files (section 4b). The built

@@ -1,3 +1,4 @@
+// Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 import { ArrowLeft, MessageCircleQuestion } from "lucide-react";
 import { useStore, type Review } from "./store";
 import { editReview, flush, MAX_NOTE, reviewOf, SCAN, settle } from "./reviews";

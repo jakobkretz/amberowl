@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """Attack-chain ledger for the root agent, mirrored to {state_dir}/attack_chains.json.
 
 The runner calls ``hydrate_attack_chains`` at scan start (which also resets

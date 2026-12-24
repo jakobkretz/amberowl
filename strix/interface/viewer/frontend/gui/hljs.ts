@@ -1,3 +1,4 @@
+// Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 import hljs from "../src/lib/hljs";
 
 const MAX_CODE = 20_000;

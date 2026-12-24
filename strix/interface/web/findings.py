@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """Findings as the page shows them: the report's own wording for the derived facts."""
 
 from __future__ import annotations

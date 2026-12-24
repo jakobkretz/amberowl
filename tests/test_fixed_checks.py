@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """The fixed checks: what the answers mean, and what reaches findings, rows and agents."""
 
 from __future__ import annotations

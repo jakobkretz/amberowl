@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """Opt-in hard scope: which hosts a scan may send traffic to.
 
 Without ``--hard-scope`` nothing here is active and scope stays advisory, as

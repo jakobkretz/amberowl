@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """An interactive scan waits for a lost sign-in to the model provider and carries on after it."""
 
 from __future__ import annotations

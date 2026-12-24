@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """CVSS 4.0 scoring for vulnerability reports.
 
 A report's 4.0 vector is scored here and stored as

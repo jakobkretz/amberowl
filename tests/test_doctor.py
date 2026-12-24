@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """What a scan needs from this computer is checked and explained before it starts."""
 
 from __future__ import annotations

@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """Known flaws in dependencies and secrets in source code, without an agent."""
 
 from __future__ import annotations

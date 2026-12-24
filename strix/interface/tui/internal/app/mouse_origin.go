@@ -1,3 +1,5 @@
+// Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
+
 package app
 
 import tea "github.com/charmbracelet/bubbletea"

@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """The version for installations of 1.49.0 and older, which look for it in this file.
 
 Nothing else reads it, the version is kept in ``amberowl_version.py``. Without this file

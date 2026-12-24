@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """Attacker-influenced finding text must not inject HTML or fake report structure."""
 
 from __future__ import annotations

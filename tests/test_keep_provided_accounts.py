@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """Provided accounts stay usable, and long instructions get a cost note."""
 
 from __future__ import annotations

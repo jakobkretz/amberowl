@@ -1,3 +1,4 @@
+// Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 import { useState, type FormEvent } from "react";
 import { ArrowLeft, Download, FileText, LoaderCircle } from "lucide-react";
 import { FolderPicker } from "./FolderPicker";

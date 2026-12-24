@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """A re-test repeats the fixed checks of the earlier scan and compares them."""
 
 from __future__ import annotations

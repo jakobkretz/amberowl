@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """One reminder, when an agent closes a row as safe, of what it may have left untested.
 
 Either a replay tool that fits the row, with requests already captured for that

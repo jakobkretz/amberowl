@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 # Creates the GitHub release amberowl-v<VERSION> at $SHA unless it exists.
 # Called by .github/workflows/fork-release.yml; needs GH_TOKEN, REPO and SHA.
 set -euo pipefail

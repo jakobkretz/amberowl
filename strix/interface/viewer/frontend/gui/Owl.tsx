@@ -1,3 +1,4 @@
+// Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 import { useEffect, useId, useRef, useState } from "react";
 
 export type Mood = "watching" | "alert" | "asleep";

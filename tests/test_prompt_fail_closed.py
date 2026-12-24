@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """A system prompt that fails to render must stop the scan, not run it unscoped."""
 
 from __future__ import annotations

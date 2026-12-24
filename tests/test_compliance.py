@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """Tests for mapping findings to OWASP Top 10 (2021) and CWE Top 25 (2024)."""
 
 from __future__ import annotations

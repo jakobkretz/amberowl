@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """Options of ``strix gui``; everything else on the line is a normal scan flag."""
 
 from __future__ import annotations

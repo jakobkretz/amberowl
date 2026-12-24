@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """A report file that cannot be written must show up in run.json and at the end of the run."""
 
 from __future__ import annotations

@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """bench_shop: a small, deliberately vulnerable shop API for measuring Strix.
 
 DO NOT expose this server: it is insecure on purpose. It binds to 127.0.0.1 by

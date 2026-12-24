@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """The fixed set of nuclei templates: which ones run, how, and what their output means.
 
 The lists per mode belong to one release of the templates, which ships with the sandbox

@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """How far each check goes. The scan depth is a preset, and each value can be changed.
 
 ``topics`` is no check: it stands for the baseline rows that the agents work off, and is the

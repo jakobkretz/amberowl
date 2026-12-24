@@ -1,3 +1,4 @@
+// Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ShieldAlert } from "lucide-react";
 import { decide, holdDecisions, mayDecide, useStore, type Approval } from "./store";

@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """The name people see. Packages, settings and environment variables keep ``strix``."""
 
 from __future__ import annotations

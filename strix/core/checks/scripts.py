@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """What the scripts of the start page say: known vulnerable libraries and source maps.
 
 Scripts of the target itself are read. Those of other hosts are judged by their address

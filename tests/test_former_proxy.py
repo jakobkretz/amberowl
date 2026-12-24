@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """The proxy of the upstream project is gone, with its query language and its libraries."""
 
 from __future__ import annotations

@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """The options of a scan that the start page shows as small tiles.
 
 Checked with what the command line uses, so both accept the same. Values given there

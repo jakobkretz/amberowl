@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """The model connection chosen on the start page, as environment variables.
 
 A connection is only tried in a child process (``model_check``). The SDKs keep

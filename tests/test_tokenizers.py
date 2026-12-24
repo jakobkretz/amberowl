@@ -1,3 +1,4 @@
+# Part of amberowl, © 2026 Jakob Kretz. Licensed under Apache-2.0.
 """LiteLLM's tokenizer files are used from disk, also where its package holds them damaged."""
 
 from __future__ import annotations
