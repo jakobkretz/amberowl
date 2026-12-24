@@ -11,10 +11,11 @@ from tests.proxy_sandbox import ROOT
 
 
 _FORMER = re.compile(r"caido|httpql", re.IGNORECASE)
-# Decisions keep their history. The image is built from the upstream one, from which
+# Decisions keep their history, and the README says what was replaced and holds upstream's
+# own text. The image is built from the upstream one, from which
 # Dockerfile.fork removes the program and fork-check.sh makes sure that it did.
 _ALLOWED = re.compile(
-    r"docs/adr/.*|CHANGELOG\.md|containers/Dockerfile\.fork|containers/fork-check\.sh"
+    r"docs/adr/.*|README\.md|CHANGELOG\.md|containers/Dockerfile\.fork|containers/fork-check\.sh"
     r"|tests/test_former_proxy\.py"
 )
 

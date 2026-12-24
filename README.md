@@ -170,7 +170,7 @@ For CI and scripts add `-n` (headless): exit code `2` means findings at the gate
 - **Authenticated Multi-Role Scans** - auth profiles per role, session checks and re-login, TOTP, and a secret vault that keeps credentials away from the model ([see below](#authenticated-testing-credentials-never-reach-the-model)). Agents keep the provided accounts working: deleting an account, changing its password, email or MFA, or revoking its sessions is done on an account they registered themselves, and on a provided account only as the last step. If a provided account is lost anyway, they note it and carry on with their own account instead of reading the failed login as a clean result
 - **Out-of-Band Testing** - background interactsh helper with tagged callbacks for blind SSRF, XXE and command injection (self-hosted server via `STRIX_OAST_SERVER`)
 - **Race-Condition Testing** - a sandbox helper releases up to 30 copies of a request at the same instant: an HTTP/2 single-packet attack when the server speaks HTTP/2, otherwise HTTP/1.1 last-byte sync. It can race several requests, such as the same action from two accounts. Output groups identical responses without echoing request content; agents confirm a race by the state it changed
-- **Own Recording Proxy** - the sandbox records HTTP/1.1, HTTP/2, gRPC and WebSocket traffic with a proxy that is part of amberowl (`containers/proxy`, written in Go), and passes odd requests on byte for byte. The agents search the history with amberowl's own [filter language](docs/tools/proxy.mdx), and an index keeps searches fast: with 100,000 recorded requests, looking for a text in all bodies took about 2 ms and showing a request about 1 ms in our measurement. A repeated request says what did not reach the target as written.
+- **Own Recording Proxy** - the sandbox records HTTP/1.1, HTTP/2, gRPC and WebSocket traffic with a proxy that is part of amberowl (`containers/proxy`, written in Go), and passes odd requests on byte for byte. The agents search the history with amberowl's own [filter language](docs/tools/proxy.mdx), and an index keeps searches fast: with 100,000 recorded requests, looking for a text in all bodies took about 2 ms and showing a request about 1 ms in our measurement. It replaces Caido, which upstream Strix uses and this fork has removed. A repeated request says what did not reach the target as written.
 - **Machine-Checked Evidence** - a report can cite the callback tags (`oast_tags`) and `diff_replay` requests (`authz_request_ids`) that prove it. The report tool checks each one when the finding is filed: a callback must have arrived, a replay must show another identity, or no login, getting the owner's data. What checks out is listed in the finding as machine-checked evidence, from structured fields only (protocol, source address, time, verdict), and in SARIF. A citation that does not check out never blocks the report; the agent is told and can look again. A verified `diff_replay` citation also adds the replay that proves it to the finding's request ids (if the proxy still has it and the 10-id limit leaves room) and closes the open coverage row `diff_replay` left for that endpoint; a report whose callback tags have not fired yet keeps one open coverage row until an update proves a callback
 - **Gentle on Fragile Targets** - `--rate-limit` ceiling and a `target_health` tool that spots 429s, 5xx and WAF block pages so agents back off
 - **Extra Skills** - CORS, account takeover, and CI/CD pipeline testing
@@ -377,7 +377,7 @@ Strix is licensed under the [Apache License 2.0](LICENSE), Copyright 2025 OmniSe
 
 ## Upstream Strix README
 
-The rest of this page is the README of [usestrix/strix](https://github.com/usestrix/strix), unchanged except that a tool this fork does not contain is not named. Its install and update commands install upstream Strix, not this fork, and its Cloud, Enterprise and community links belong to the upstream project.
+The rest of this page is the README of [usestrix/strix](https://github.com/usestrix/strix), kept unchanged. Its install and update commands install upstream Strix, not this fork, and its Cloud, Enterprise and community links belong to the upstream project.
 
 <p align="center">
   <a href="https://strix.ai/">
@@ -538,7 +538,7 @@ See [`AGENTS.md`](AGENTS.md) for the quick reference, [docs.strix.ai/llms.txt](h
 
 Strix agents come equipped with a comprehensive offensive security toolkit - the same tools used by professional penetration testers and ethical hackers:
 
-- **HTTP Interception Proxy** - Full request/response manipulation and analysis
+- **HTTP Interception Proxy** - Full request/response manipulation and analysis with Caido
 - **Browser Exploitation** - Automated browser for testing XSS, CSRF, clickjacking, and auth bypass flows
 - **Shell & Command Execution** - Interactive terminal for exploit development and post-exploitation
 - **Custom Exploit Runtime** - Python sandbox for writing and validating proof-of-concept exploits
@@ -764,7 +764,7 @@ Have questions? Found a bug? Want to contribute? **[Join our Discord!](https://d
 
 ## Acknowledgements
 
-Strix builds on the incredible work of open-source projects like [LiteLLM](https://github.com/BerriAI/litellm), [Nuclei](https://github.com/projectdiscovery/nuclei), [Playwright](https://github.com/microsoft/playwright), and [Bubble Tea](https://github.com/charmbracelet/bubbletea). Huge thanks to their maintainers!
+Strix builds on the incredible work of open-source projects like [LiteLLM](https://github.com/BerriAI/litellm), [Caido](https://github.com/caido/caido), [Nuclei](https://github.com/projectdiscovery/nuclei), [Playwright](https://github.com/microsoft/playwright), and [Bubble Tea](https://github.com/charmbracelet/bubbletea). Huge thanks to their maintainers!
 
 
 > [!WARNING]
