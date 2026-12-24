@@ -1,6 +1,6 @@
 ---
 name: weak-password-detection
-description: Weak password detection, credential stuffing, and brute-force testing using common passwords, system-generated credentials, and HTTP fuzzing / NSE brute-force tooling
+description: Weak password detection, credential stuffing, and brute-force testing using common passwords, system-generated credentials, and HTTP fuzzing / hydra brute-force tooling
 ---
 
 # Weak Password Detection / Credential Brute-Force

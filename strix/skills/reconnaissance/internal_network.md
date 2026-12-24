@@ -68,7 +68,7 @@ sudo naabu -sn -l recon/targets-v4.txt -rate 100 -silent -duc | grep -Fxf recon/
 
 # TCP coverage, including selected assets that did not answer discovery.
 naabu -l selected-v4.txt -ef excluded-v4.txt -iv 4 -s c -Pn -verify -duc \
-  -p 21,22,23,25,53,80,88,110,111,135,139,143,389,443,445,464,515,554,593,623,631,636,873,993,995,1433,1521,2049,2375,2376,3000,3128,3268,3269,3306,3389,5000,5060,5432,5601,5672,5900,5985,5986,6379,6443,8000,8009,8080,8081,8443,8530,8531,8888,9000,9090,9100,9200,9389,9443,10000,10250,11211,15672,27017 \
+  -pf /workspace/.strix/checks/ports-1000.txt \
   -rate 100 -j -o recon/tcp-initial-v4.jsonl
 
 # Closed or silent, per host: keep the exit status with the output.
@@ -78,8 +78,10 @@ timeout 60 python3 /workspace/.strix/checks/port_probe.py <authorized-ip> \
 
 # Explicit IPv6 targets, independently of IPv4 results.
 naabu -l selected-v6.txt -ef excluded-v6.txt -iv 6 -s c -Pn -verify -duc \
-  -p 22,53,80,88,135,389,443,445,636,3389,5985,5986,8080,8443 -rate 50 -j -o recon/tcp-initial-v6.jsonl
+  -pf /workspace/.strix/checks/ports-100.txt -rate 50 -j -o recon/tcp-initial-v6.jsonl
 ```
+
+The files `ports-100.txt` and `ports-1000.txt` hold amberowl's own choice of the most common ports. Say in the report which ports were asked for; the others are not covered.
 
 Naabu's positive-only output is not a record of completed negative checks; an interrupted empty file proves nothing. Where a closed port has to be told from a filtered one, as in a segmentation test, use `port_probe.py`: it prints a state for every port, or nothing at all if it did not finish. Its silent ports are filtered or lost, not closed.
 

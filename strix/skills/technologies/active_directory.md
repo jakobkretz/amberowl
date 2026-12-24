@@ -209,13 +209,13 @@ Confirm with a version/patch check before firing — these are destructive.
 
 ## Tooling
 
-**None of the AD tools below ship in the sandbox by default** (the image is Kali-rolling but installs only web-focused tooling). Install what the task needs — the sandbox has `pipx`, `pip`, `go`, `git`, and Kali's apt repos. AD testing also requires **network reachability to the target DC/subnet**, which the default web-target sandbox usually lacks; confirm connectivity first.
+**None of the AD tools below ship in the sandbox by default** (the image is Kali-rolling but installs only web-focused tooling). Install what the task needs — the sandbox has `pipx`, `pip`, `go`, `git`, and Kali's apt repos. AD testing also requires **network reachability to the target DC/subnet**, which the default web-target sandbox usually lacks; confirm connectivity first. If a tool cannot be installed, for example under hard scope, report what it would have checked (SMB signing, LDAP rootDSE) as not checked.
 
 ```
 # Python identity toolkit (impacket = GetUserSPNs/GetNPUsers/secretsdump/ntlmrelayx/getST/addcomputer/rbcd)
 pipx install impacket
-sudo apt-get install -y python3-dev cargo               # NetExec builds two libraries
-pipx install git+https://github.com/Pennyw0rth/NetExec  # nxc — CME successor: ldap/smb/winrm enum, roasting, bloodhound, ntds
+sudo apt-get update && sudo apt-get install -y python3-dev cargo  # NetExec builds two libraries
+pipx install git+https://github.com/Pennyw0rth/NetExec@v1.5.1  # nxc — CME successor: ldap/smb/winrm enum, roasting, bloodhound, ntds
 pipx install certipy-ad         # AD CS enum + ESC1-ESC17 abuse, shadow credentials
 pipx install bloodhound-ce      # bloodhound-ce-python collector (BloodHound CE ingestor)
 pipx install coercer            # multi-protocol coercion (MS-EFSR/RPRN/DFSNM/FSRVP)
@@ -224,7 +224,7 @@ pipx install ldapdomaindump     # LDAP dumper (bloodhound.py author)
 go install github.com/ropnop/kerbrute@latest   # kerbrute (Go) — user enum / pre-auth brute
 
 # Kali apt packages
-sudo apt-get install -y smbclient ldap-utils krb5-user enum4linux-ng responder hashcat john
+sudo apt-get update && sudo apt-get install -y smbclient ldap-utils krb5-user enum4linux-ng responder hashcat john
 ```
 
 - **NetExec (`nxc`)** — swiss-army enum/exec across smb/ldap/winrm/mssql; use for creds validation, share hunting, `--kerberoasting`, `--bloodhound`, `--ntds`.

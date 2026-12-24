@@ -18,6 +18,7 @@ High-signal flags:
 - `-list, -l <file>` hosts list
 - `-p <ports>` explicit ports (supports ranges)
 - `-p -` all ports
+- `-pf <file>` ports from a file; `/workspace/.strix/checks/ports-100.txt` and `ports-1000.txt` next to it hold the most common ones
 - `-exclude-ports <ports>` exclusions
 - `-scan-type <s|c|syn|connect>` SYN or CONNECT scan
 - `-Pn` skip host discovery
@@ -32,7 +33,7 @@ High-signal flags:
 - `-o <file>` output file
 
 Agent-safe baseline for automation:
-`naabu -list hosts.txt -p 21,22,25,53,80,110,111,135,139,143,389,443,445,465,587,636,993,995,1433,1521,2049,2375,3000,3306,3389,5000,5432,5672,5900,5985,6379,6443,8000,8080,8443,8888,9000,9090,9200,11211,27017 -scan-type c -Pn -rate 300 -c 25 -timeout 1000 -retries 1 -verify -silent -j -o naabu.jsonl`
+`naabu -list hosts.txt -pf /workspace/.strix/checks/ports-100.txt -scan-type c -Pn -rate 300 -c 25 -timeout 1000 -retries 1 -verify -silent -j -o naabu.jsonl`
 
 Common patterns:
 - Port range with controlled rate:
@@ -52,6 +53,7 @@ Critical correctness rules:
 - Keep port scope tight: prefer explicit important ports unless broader coverage is explicitly required.
 - Do not spam traffic; start with the smallest useful port set and conservative rate/worker settings.
 - Prefer `-verify` before handing ports to follow-up scanners.
+- Say in the report which ports were asked for. A list of common ports does not cover the others.
 - Naabu lists open ports only. Its silence does not tell a closed port from a filtered one, or from a scan that did not finish.
 - Do not use `-sV`, `-uP`, or `-nmap-cli`: they need files or programs of nmap, which is not in the sandbox. `-sV` then prints one warning, exits 0, and names no service.
 
