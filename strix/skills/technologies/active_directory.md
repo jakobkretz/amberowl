@@ -30,9 +30,9 @@ Active Directory compromise usually comes from misconfiguration, not memory-corr
 **Anonymous / pre-auth (no creds)**
 ```
 # Domain + naming context from LDAP rootDSE
-nmap -Pn -p 389 --script ldap-rootdse <DC>
+ldapsearch -LLL -x -H ldap://<DC> -b '' -s base '(objectClass=*)' defaultNamingContext dnsHostName supportedLDAPVersion
 # SMB null session / signing / OS
-nmap -Pn -p445 --script "smb-os-discovery,smb2-security-mode" <DC>
+nxc smb <DC>                                            # name, domain, signing, SMBv1, null session
 enum4linux-ng -A <DC>
 # Username-less user enum via Kerberos pre-auth
 kerbrute userenum -d <DOMAIN> --dc <DC> users.txt
@@ -205,7 +205,7 @@ Confirm with a version/patch check before firing — these are destructive.
 4. Fix clock skew before Kerberos work: `sudo ntpdate <DC>` (or `faketime`) — `KRB_AP_ERR_SKEW` kills ticket ops.
 5. Use FQDNs and set `/etc/resolv.conf` to the DC (or `--dns-server`); Kerberos and LDAP referrals break on bare IPs.
 6. `nxc` (NetExec) is the CrackMapExec successor — CME is unmaintained; use `nxc` and its `--gen-relay-list`, `--bloodhound`, `-M` modules.
-7. Pair with `nmap` (service/port discovery) and `authentication_jwt` skills where the domain fronts web SSO (ADFS/SAML).
+7. Pair with `naabu` (port discovery and service identification) and `authentication_jwt` skills where the domain fronts web SSO (ADFS/SAML).
 
 ## Tooling
 
@@ -214,7 +214,8 @@ Confirm with a version/patch check before firing — these are destructive.
 ```
 # Python identity toolkit (impacket = GetUserSPNs/GetNPUsers/secretsdump/ntlmrelayx/getST/addcomputer/rbcd)
 pipx install impacket
-pipx install netexec            # nxc — CME successor: ldap/smb/winrm enum, roasting, bloodhound, ntds
+sudo apt-get install -y python3-dev cargo               # NetExec builds two libraries
+pipx install git+https://github.com/Pennyw0rth/NetExec  # nxc — CME successor: ldap/smb/winrm enum, roasting, bloodhound, ntds
 pipx install certipy-ad         # AD CS enum + ESC1-ESC17 abuse, shadow credentials
 pipx install bloodhound-ce      # bloodhound-ce-python collector (BloodHound CE ingestor)
 pipx install coercer            # multi-protocol coercion (MS-EFSR/RPRN/DFSNM/FSRVP)
