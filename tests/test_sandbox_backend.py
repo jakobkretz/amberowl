@@ -6,6 +6,7 @@ import asyncio
 import json
 import socket
 import threading
+import time
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 
@@ -49,6 +50,8 @@ class _Channel:
         call = json.loads(data)
         self._sandbox.asked.append((call["method"], call["arguments"], call["seconds"]))
         answer = self._sandbox.answer(call["method"])
+        if isinstance(answer, dict) and answer:
+            answer = {"id": call["id"], **answer}
         if isinstance(answer, dict | list) or answer is None:
             answer = json.dumps(answer).encode()
         if isinstance(answer, bytes):
@@ -249,6 +252,38 @@ async def test_an_endless_answer_is_cut_off(monkeypatch: pytest.MonkeyPatch) -> 
     assert sandbox.channels[0].closed
 
 
+async def test_an_answer_to_another_call_is_not_taken() -> None:
+    """A program that writes too much would shift every later answer by one."""
+    backend, sandbox = _backend(
+        lambda method: DONE if method == "wait" else {"id": 1, "result": ["7"]}
+    )
+    with pytest.raises(ProxyError, match="not its answer"):
+        await backend.existing_ids(["1"])
+    assert sandbox.channels[0].closed
+
+
+async def test_a_connection_that_knows_no_timeout_does_not_hold_the_scan(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(sandbox_backend, "_GRACE_SECONDS", 0.05)
+    held = threading.Event()
+
+    class Deaf(_Channel):
+        def receive(self, _seconds: float) -> bytes:
+            held.wait(10)
+            return b""
+
+    deaf = Deaf(_Sandbox(lambda _method: DONE))
+
+    async def opened(*_command: str) -> Any:
+        return deaf
+
+    with pytest.raises(ProxyError, match="longer than 0 seconds"):
+        await SandboxBackend(opened)._run("list_scopes", {}, 0)
+    assert deaf.closed
+    held.set()
+
+
 # --- the stream to a container ---
 
 
@@ -285,6 +320,59 @@ def test_silence_is_a_timeout(pair: tuple[ProgramChannel, socket.socket]) -> Non
     assert program.recv(10) == b"ask"
     channel.close()
     channel.close()
+
+
+@pytest.mark.parametrize("kind", [1, 2], ids=["output", "errors"])
+def test_a_trickle_does_not_extend_the_time(
+    pair: tuple[ProgramChannel, socket.socket], kind: int
+) -> None:
+    channel, program = pair
+    stop = threading.Event()
+
+    def trickle() -> None:
+        while not stop.wait(0.05):
+            program.sendall(_frame(kind, b"."))
+
+    writer = threading.Thread(target=trickle)
+    writer.start()
+    call = {"id": 1, "method": "list_scopes", "arguments": {}, "seconds": 0.3}
+    started = time.monotonic()
+    try:
+        with (
+            pytest.MonkeyPatch.context() as patch,
+            pytest.raises(ProxyError, match="took longer than"),
+        ):
+            patch.setattr(sandbox_backend, "_GRACE_SECONDS", 0)
+            sandbox_backend._exchange(channel, call)
+    finally:
+        stop.set()
+        writer.join()
+    assert time.monotonic() - started < 3
+
+
+def test_a_named_pipe_of_windows() -> None:
+    class NpipeSocket:
+        """Its recv blocks without end, and its errors are no OSError."""
+
+        data = _frame(1, b"hi")
+
+        def settimeout(self, seconds: float) -> None:
+            assert seconds > 0
+
+        def recv(self, _count: int) -> bytes:
+            raise AssertionError
+
+        def recv_into(self, buffer: bytearray) -> int:
+            if not self.data:
+                raise RuntimeError("the pipe has been ended")
+            piece, self.data = self.data[: len(buffer)], self.data[len(buffer) :]
+            buffer[: len(piece)] = piece
+            return len(piece)
+
+    channel = ProgramChannel(SimpleNamespace(raw_sock=NpipeSocket()))
+    assert channel.receive(5) == b"hi"
+    with pytest.raises(ConnectionError, match="has been ended"):
+        channel.receive(5)
 
 
 async def test_a_program_is_started_in_the_container_behind_every_wrapper() -> None:

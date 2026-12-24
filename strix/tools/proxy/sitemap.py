@@ -160,7 +160,7 @@ def entry_details(place: Place, endpoints: list[Endpoint], newest: list[Any]) ->
         entry["parameters"], complete = _parameters(newest)
         if not complete:
             entry["parameters_note"] = (
-                "There may be more inputs: a request was too large to read all of them. "
+                "There may be more inputs: they are too many, or a request was too large to read. "
                 "Look at the related requests"
             )
     else:

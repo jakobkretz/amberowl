@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from fnmatch import translate
 from pathlib import PurePosixPath
-from typing import TYPE_CHECKING, Any, Literal, Self
+from typing import TYPE_CHECKING, Any, Concatenate, Literal, Self
 
 from strix.tools.proxy.backend import (
     Exchange,
@@ -40,6 +40,7 @@ from strix.tools.proxy.sitemap import RAW_LIMIT, Place, entry_details, entry_pag
 
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
     from strix.tools.proxy.backend import SitemapDepth, SortBy, SortOrder
@@ -142,6 +143,24 @@ class Recording:
     protocol: Literal["http1", "http2", "websocket"] = "http1"
 
 
+def _also_without_index[**P, R](
+    search: Callable[Concatenate[HistoryStore, P], R],
+) -> Callable[Concatenate[HistoryStore, P], R]:
+    """Search again without the index when that turns out to be damaged."""
+
+    def searching(self: HistoryStore, /, *args: P.args, **kwargs: P.kwargs) -> R:
+        try:
+            return search(self, *args, **kwargs)
+        except sqlite3.DatabaseError as exc:
+            damaged = {sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB}
+            if self._broken or not self._attached or exc.sqlite_errorcode & 0xFF not in damaged:
+                raise
+            self._broken = True
+            return search(self, *args, **kwargs)
+
+    return searching
+
+
 class HistoryStore:
     """One connection to the file. Use it in the thread that made it."""
 
@@ -150,7 +169,7 @@ class HistoryStore:
         os.close(os.open(path, os.O_CREAT | os.O_RDWR, 0o600))
         path.chmod(0o600)  # for a file that was there already
         self._index_file = index_file(path)
-        self._attached = False
+        self._attached = self._broken = False
         self._db = sqlite3.connect(path, timeout=_BUSY_SECONDS, autocommit=True)
         try:
             self._set_up()
@@ -222,6 +241,7 @@ class HistoryStore:
         ) as cursor:
             return str(cursor.lastrowid)
 
+    @_also_without_index
     def list_requests(
         self,
         *,
@@ -274,11 +294,19 @@ class HistoryStore:
         keep_indexed(self._db, self._index_file)
 
     def _has_index(self) -> bool:
+        if self._broken:
+            return False
         try:
             if not self._attached and self._index_file.exists():
                 self._db.execute("ATTACH ? AS search", (str(self._index_file),))
                 self._attached = True
-            return self._attached and bool(self._db.execute(f"SELECT {_INDEXED}").fetchone())
+            # An index that is ahead of the history belongs to entries that are gone.
+            return self._attached and bool(
+                self._db.execute(
+                    "SELECT 1 FROM search.state AS s WHERE indexed = 0 OR EXISTS ("
+                    "SELECT 1 FROM exchanges WHERE id = indexed AND created_at = s.created_at)"
+                ).fetchone()
+            )
         except sqlite3.DatabaseError:  # not set up yet, or broken
             return False
 
@@ -316,6 +344,7 @@ class HistoryStore:
         finally:
             self._db.set_progress_handler(None, 0)
 
+    @_also_without_index
     def list_raw_requests(self, filter_: str, *, first: int) -> list[RawRequest]:
         where, values, few = self._narrowed(compile_filter(filter_))
         found = self._db.execute(
@@ -350,6 +379,7 @@ class HistoryStore:
 
     # --- sitemap ---
 
+    @_also_without_index
     def sitemap(
         self,
         *,
@@ -363,6 +393,7 @@ class HistoryStore:
             self._endpoints(place, scope_id), place, everything=depth == "ALL", page=page
         )
 
+    @_also_without_index
     def sitemap_entry(self, entry_id: str) -> dict[str, Any]:
         place = Place.parse(entry_id)
         where, values = place.condition()

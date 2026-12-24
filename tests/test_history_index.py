@@ -33,6 +33,7 @@ BODIES = (
     b"binary\0needle",
     b"",
     b"ab",
+    "300 \u212aelvin".encode(),
     b'quote " and (brackets) AND OR NOT *',
 )
 FILTERS = (
@@ -47,6 +48,9 @@ FILTERS = (
     '"(brackets)"',
     "übergrößen",
     "ÄPFEL",
+    "300 \u212ael",
+    "\u212aelvin",
+    "kelvin",
     "path:orders",
     "path:ORDERS",
     "path=/api/orders/7",
@@ -198,6 +202,50 @@ def test_an_index_that_is_not_ready_or_broken_is_not_used(
     assert indexed.sitemap()["success"]
 
 
+def test_an_index_that_breaks_later_is_not_used(
+    stores: tuple[HistoryStore, HistoryStore],
+) -> None:
+    indexed, plain = stores
+    _record(stores, _entries(200))
+    _index(indexed)
+    assert indexed._has_index()
+    with closing(sqlite3.connect(indexed._index_file, autocommit=True)) as raw:
+        raw.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        size = raw.execute("PRAGMA page_size").fetchone()[0]
+        parts = "('words_data', 'words_idx', 'endpoints')"
+        roots = raw.execute(f"SELECT rootpage FROM sqlite_schema WHERE name IN {parts}").fetchall()  # noqa: S608
+    with indexed._index_file.open("r+b") as file:
+        for (page,) in roots:
+            file.seek((page - 1) * size)
+            file.write(b"\xff" * size)
+    with HistoryStore(indexed._index_file.with_name("history.db")) as later:
+        assert later._has_index()  # it still looks sound
+        for text in ("needle", '"never sent"', "path:orders"):
+            assert later.list_requests(filter_=text) == plain.list_requests(filter_=text)
+            assert later.list_raw_requests(text, first=9) == plain.list_raw_requests(text, first=9)
+        assert later.sitemap() == plain.sitemap()
+
+
+def test_a_history_that_lost_entries_gets_a_new_index(
+    stores: tuple[HistoryStore, HistoryStore],
+) -> None:
+    """As after a crash of the computer: the numbers of lost entries are given again."""
+    indexed, plain = stores
+    _record(stores, _entries(20))
+    _index(indexed)
+    for store in stores:
+        store._db.execute("DELETE FROM exchanges WHERE id > 10")
+        store._db.execute("UPDATE sqlite_sequence SET seq = 10 WHERE name = 'exchanges'")
+    others = [replace(entry, path="/other", created_at=5.0) for entry in _entries(15, seed=3)]
+    _record(stores, others)
+    for _ in range(2):
+        for text in ("path:/other", "needle", "path:orders"):
+            assert indexed.list_requests(filter_=text) == plain.list_requests(filter_=text)
+        assert indexed.sitemap() == plain.sitemap()
+        _index(indexed)
+    assert indexed._has_index()
+
+
 def test_the_index_continues_where_it_stopped(stores: tuple[HistoryStore, HistoryStore]) -> None:
     indexed, _ = stores
     for part in range(3):
@@ -246,6 +294,7 @@ def test_filling_the_index_does_not_hold_up_the_recording(
         ("ab", ""),
         ("", ""),
         ("äpfel", ""),
+        ("s\u212a", ""),  # its small letter is an ASCII k
         ("abc\0", ""),
     ],
 )

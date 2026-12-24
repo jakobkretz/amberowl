@@ -72,7 +72,7 @@ class LocalChannel:
 
     def receive(self, seconds: float) -> bytes:
         assert self.process.stdout is not None
-        if not select.select([self.process.stdout], [], [], seconds)[0]:
+        if seconds <= 0 or not select.select([self.process.stdout], [], [], seconds)[0]:
             raise TimeoutError
         return os.read(self.process.stdout.fileno(), 1 << 20)
 

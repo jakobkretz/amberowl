@@ -11,8 +11,9 @@ Updated: 2026-12-24
 ```
 agents/factory.py  (imports each family's tools.py / tool.py)
   -> proxy/tools.py        list_requests, view_request, repeat_request, ...  -> proxy/backend.py (ProxyBackend)
-                                                                 -> proxy/sandbox_backend.py -> proxy_api.py (run once per call in the sandbox)
+                                                                 -> proxy/sandbox_backend.py -> proxy_api.py serve (in the sandbox, one stream per process, calls as JSON lines)
                                                                  -> proxy/history_store.py -> history.db (SQLite, written by containers/proxy)
+                                                                 -> proxy/history_index.py -> history-index.db (filled by proxy_api.py index in the sandbox)
   -> reporting/tool.py     create_vulnerability_report, list_reports, ...
   -> agents_graph/tools.py create_agent, wait_for_agents, send_message_to_agent, ...
   -> coverage, notes, todo, thinking, wait_for_user, finish, load_skill
@@ -28,10 +29,11 @@ output_store.bound_and_store  bounds every long result before it returns
 |--------|---------|------------------------------|
 | `proxy/tools.py` | Agents' proxy tools (history, replay, sitemap, scope) on top of `ProxyBackend` | `list_requests`, `view_request`, `repeat_request`, `target_health`, `list_sitemap`, `view_sitemap_entry`, `scope_rules` |
 | `proxy/backend.py` | Interface the proxy tools use: the recorded traffic and replays of one scan, with no proxy imported | `ProxyBackend`, `ProxyError`, `HistoryPage`, `Exchange`, `ReplayOutcome` |
-| `proxy/sandbox_backend.py` | `ProxyBackend` implementation: runs `proxy_api.py` in the sandbox once per call and reads the JSON answer. No port, no token | `SandboxBackend` |
-| `proxy/proxy_api.py` | Functions for the host calls and for sandbox scripts (`from proxy_api import ...`). Standard library only; also run in the sandbox as `proxy_api.py call` | `list_requests`, `view_request`, `repeat_request`, `send_request`, `list_sitemap`, `view_sitemap_entry`, `scope_rules` |
+| `proxy/sandbox_backend.py` | `ProxyBackend` implementation: keeps up to 8 idle `proxy_api.py serve` processes in the sandbox, each working on one call at a time over a channel from `docker_client.py`, and reads the JSON answers. No port, no token | `SandboxBackend`, `Channel` |
+| `proxy/proxy_api.py` | Functions for the host calls and for sandbox scripts (`from proxy_api import ...`). Standard library only; also run in the sandbox as `proxy_api.py serve` (calls) and `proxy_api.py index` (search index). The functions do not check the hard scope | `list_requests`, `view_request`, `repeat_request`, `send_request`, `list_sitemap`, `view_sitemap_entry`, `scope_rules` |
 | `proxy/history_filter.py` | Search language for recorded traffic (`field=value`, `OR`, `-`, parentheses), translated to SQL with bound values | `compile_filter`, `describe_fields`, `register_functions`, `FilterError`, `Condition` |
-| `proxy/history_store.py` | Recorded traffic and scopes in one SQLite file (WAL, 0600), read and changed by `proxy_api` | `HistoryStore`, `Recording`, `Answer` |
+| `proxy/history_store.py` | Recorded traffic and scopes in one SQLite file (WAL, 0600), read and changed by `proxy_api`; narrows searches with the index when it is current | `HistoryStore`, `Recording`, `Answer` |
+| `proxy/history_index.py` | Search index beside the history (`history-index.db`): trigram FTS5 of host, path, query and bodies, and an endpoint table. Only narrows a search; hits are compared with the entry. Standard library only | `HistoryIndex`, `keep_indexed`, `containing`, `index_file` |
 | `proxy/sitemap.py` | Tree of hosts, folders and endpoints built from the history | `Place`, `entry_page`, `entry_details` |
 | `proxy/message.py` | Recorded messages as text; requests changed without touching other bytes | `parse_request`, `modified`, `built`, `response_summary` |
 | `containers/proxy/` (Go, outside `strix/tools`) | amberowl's recording proxy, run in the sandbox as `amberowl-proxy -listen 127.0.0.1:48080 -history FILE -ca FOLDER`. It passes the bytes on unchanged and writes a copy into the history file (`main.go`, `proxy.go`, `tls.go`, `session.go`, `recorder.go`, `http2.go`, `websocket.go`, `certs.go`, `send.go`) | none, a separate process |
@@ -66,7 +68,7 @@ output_store.bound_and_store  bounds every long result before it returns
 ## Data Flow
 
 1. The model issues a tool call; the factory wrapper (see [agents.md](agents.md)) coerces arguments and substitutes secret placeholders.
-2. Family code runs. Request-sending tools check scope first: replays go through `request_refusal` in `proxy/replay_transport.py` (`ProxyTransport`, used by `diff_replay/` and `probe_anomalies/`), and `connection_refusal` guards `proxy/tools.py` and `proxy/proxy_api.py` (both from `strix/core/scope_policy.py`). `web_search/` is separate: its `_target_refusal` keeps the target out of search queries.
+2. Family code runs. Request-sending tools check scope first: replays go through `request_refusal` in `proxy/replay_transport.py` (`ProxyTransport`, used by `diff_replay/` and `probe_anomalies/`), and `connection_refusal` guards `proxy/tools.py` (`repeat_request`, from `strix/core/scope_policy.py`). `proxy_api` does not check scope itself: sandbox scripts that call it are checked only by the network warden. `web_search/` is separate: its `_target_refusal` keeps the target out of search queries.
 3. Results go to the model through `output_store.bound_and_store`; findings and state are persisted under the run's state directory (`hydrate_*_from_disk` restores them on `--resume`).
 4. MCP tools: `load_user_mcp_configs` -> `McpRegistry` -> `connect_mcp_servers`; each server's tools are namespaced by server name (for example `github_list_issues`).
 

@@ -297,6 +297,14 @@ async def test_a_call_starts_no_program(sandbox: LocalSandbox, shop: int) -> Non
     assert len(sandbox.programs) == 1
 
 
+async def test_the_first_call_may_come_before_the_proxy(sandbox: LocalSandbox) -> None:
+    sandbox.history = sandbox.history.parent / "not-yet" / "history.db"
+    backend = SandboxBackend(sandbox.open_channel)
+    await backend._run("wait", {}, 10)
+    sandbox.history.parent.mkdir()
+    assert await backend.list_scopes() == []
+
+
 async def test_a_search_that_hangs_is_ended(sandbox: LocalSandbox, shop: int) -> None:
     """Python cannot interrupt a regular expression, so the process has to end."""
     _browse(sandbox, shop, f"/{'a' * 60}")

@@ -38,8 +38,8 @@ CREATE TABLE IF NOT EXISTS endpoints (
     newest INTEGER NOT NULL,
     PRIMARY KEY (host, port, path, method, is_tls, status)
 ) WITHOUT ROWID;
-CREATE TABLE IF NOT EXISTS state (indexed INTEGER NOT NULL);
-INSERT INTO state SELECT 0 WHERE NOT EXISTS (SELECT 1 FROM state);
+CREATE TABLE IF NOT EXISTS state (indexed INTEGER NOT NULL, created_at REAL);
+INSERT INTO state SELECT 0, NULL WHERE NOT EXISTS (SELECT 1 FROM state);
 COMMIT;
 """
 _BATCH_ROWS = 500
@@ -71,9 +71,9 @@ def containing(value: str) -> str:
 
     It is only asked about ASCII: other letters change their bytes with their case.
     """
-    value = value.lower()
     if not value.isascii() or "\0" in value:
         return ""
+    value = value.lower()
     trigrams = list(dict.fromkeys(value[i : i + 3] for i in range(len(value) - 2)))
     step = -(-len(trigrams) // _MAX_TRIGRAMS) or 1
     return all_of('"' + part.replace('"', '""') + '"' for part in trigrams[::step])
@@ -110,15 +110,24 @@ class HistoryIndex:
         return done
 
     def _add_batch(self) -> int:
-        (last,) = self._db.execute("SELECT indexed FROM state").fetchone()
+        last, moment = self._db.execute("SELECT indexed, created_at FROM state").fetchone()
+        there = self._history.execute("SELECT created_at FROM exchanges WHERE id = ?", (last,))
+        if last and there.fetchone() != (moment,):
+            # The history has lost entries, after a crash of the computer for example, and
+            # gives their numbers to others.
+            self._db.execute("INSERT INTO words (words) VALUES ('delete-all')")
+            self._db.execute("DELETE FROM unsearchable")
+            self._db.execute("DELETE FROM endpoints")
+            self._db.execute("UPDATE state SET indexed = 0, created_at = NULL")
+            last = 0
         rows = self._history.execute(
             "SELECT id, protocol, host, port, is_tls, method, path, query, ifnull(status, -1), "
-            "request_raw, ifnull(response_raw, x'') FROM exchanges WHERE id > ? "
+            "created_at, request_raw, ifnull(response_raw, x'') FROM exchanges WHERE id > ? "
             "ORDER BY id LIMIT ?",
             (last, _BATCH_ROWS),
         )
         count = size = 0
-        for number, protocol, host, port, is_tls, method, path, query, status, *raw in rows:
+        for number, protocol, host, port, is_tls, method, path, query, status, sent, *raw in rows:
             names = f"{host}\n{path}\n{query}".lower().encode()
             text = b"\n".join([names, *raw]).lower()
             if len(text) > _MAX_TEXT or b"\0" in text:
@@ -135,12 +144,13 @@ class HistoryIndex:
                     "ON CONFLICT DO UPDATE SET hits = hits + 1, newest = excluded.newest",
                     (host, port, is_tls, method, path, status, number),
                 )
-            last, count, size = number, count + 1, size + len(text)
+            last, moment = number, sent
+            count, size = count + 1, size + len(text)
             if size > _BATCH_BYTES:
                 break
         rows.close()
         if count:
-            self._db.execute("UPDATE state SET indexed = ?", (last,))
+            self._db.execute("UPDATE state SET indexed = ?, created_at = ?", (last, moment))
         return count
 
 

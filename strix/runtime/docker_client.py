@@ -27,9 +27,10 @@ import contextlib
 import logging
 import math
 import os
+import time
 import uuid
 from pathlib import Path
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from agents.sandbox.errors import ExposedPortUnavailableError
 from agents.sandbox.manifest import Manifest
@@ -56,6 +57,10 @@ from requests.exceptions import RequestException
 from strix.core.scope_policy import scan_scope
 from strix.runtime import scope_warden
 from strix.runtime.deferred_session import DeferredSandboxSession
+
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 
 logger = logging.getLogger(__name__)
@@ -274,6 +279,17 @@ def _apply_run_labels(create_kwargs: dict[str, Any]) -> None:
         labels["strix-run-type"] = run_type
 
 
+@contextlib.contextmanager
+def _connection_errors() -> Iterator[None]:
+    """The named pipes of Windows have errors of their own."""
+    try:
+        yield
+    except OSError:
+        raise
+    except Exception as exc:
+        raise ConnectionError(str(exc)) from exc
+
+
 class ProgramChannel:
     """The input and output of a program that runs in the sandbox. Its methods block."""
 
@@ -286,28 +302,40 @@ class ProgramChannel:
 
     def send(self, data: bytes, seconds: float) -> None:
         self._socket.settimeout(seconds)
-        self._socket.sendall(data)
+        with _connection_errors():
+            self._socket.sendall(data)
 
     def receive(self, seconds: float) -> bytes:
         """The next piece of its output, or nothing after its end."""
-        self._socket.settimeout(seconds)
+        deadline = time.monotonic() + seconds
+        head = b""
         while True:
-            if not self._left:
-                head = b""
-                while len(head) < 8:  # Docker's frame: 1 output or 2 errors, then the length
-                    piece = self._socket.recv(8 - len(head))
-                    if not piece:
-                        return b""
-                    head += piece
-                self._kind, self._left = head[0], int.from_bytes(head[4:])
+            if self._left:
+                piece = self._read(min(self._left, 1 << 20), deadline)
+                self._left -= len(piece)
+                if self._kind == 1 or not piece:
+                    return piece
+                self.errors = (self.errors + piece)[-4096:]
                 continue
-            piece = bytes(self._socket.recv(min(self._left, 1 << 20)))
+            # Docker's frame: 1 for output or 2 for errors, then the length.
+            piece = self._read(8 - len(head), deadline)
             if not piece:
                 return b""
-            self._left -= len(piece)
-            if self._kind == 1:
-                return piece
-            self.errors = (self.errors + piece)[-4096:]
+            head += piece
+            if len(head) == 8:
+                self._kind, self._left, head = head[0], int.from_bytes(head[4:]), b""
+
+    def _read(self, count: int, deadline: float) -> bytes:
+        # A program that writes a byte now and then must not extend its time.
+        left = deadline - time.monotonic()
+        if left <= 0:
+            raise TimeoutError
+        self._socket.settimeout(left)
+        with _connection_errors():
+            if type(self._socket).__name__ != "NpipeSocket":
+                return bytes(self._socket.recv(count))
+            buffer = bytearray(count)  # recv of a named pipe of Windows knows no timeout
+            return bytes(buffer[: self._socket.recv_into(buffer)])
 
     def close(self) -> None:
         with contextlib.suppress(Exception):

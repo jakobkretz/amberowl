@@ -45,4 +45,5 @@ New records use [template.md](template.md) and the next free number. A record th
 | [0037](0037-source-code-in-the-fixed-checks.md) | trivy and gitleaks are fixed checks for source code | accepted | 2026-12-24 |
 | [0038](0038-search-for-hidden-paths.md) | The fixed checks search for hidden paths | accepted | 2026-12-24 |
 | [0039](0039-own-proxy-in-go.md) | The recording proxy is amberowl's own, written in Go | accepted | 2026-12-24 |
-| [0040](0040-caido-removed.md) | Caido is removed | accepted | 2026-12-24 |
+| [0040](0040-caido-removed.md) | Caido is removed | accepted; its one process per call superseded by 0041 | 2026-12-24 |
+| [0041](0041-open-channel-and-search-index.md) | Calls go over an open channel, and a search index narrows the searches | accepted | 2026-12-24 |

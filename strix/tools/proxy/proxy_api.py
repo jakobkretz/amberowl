@@ -193,8 +193,6 @@ def _wait_for_proxy() -> None:
 
 
 def _call(store: HistoryStore, method: str, arguments: dict[str, Any]) -> Any:
-    if method == "wait":
-        return _wait_for_proxy()
     if method == "replay":
         target = Target(**arguments["target"])
         raw = base64.b64decode(arguments["raw"])
@@ -219,22 +217,27 @@ def _serve() -> None:
 
     The empty line before an answer tells the host that the call has begun.
     """
-    with _store() as store:
-        for line in sys.stdin.buffer:
-            sys.stdout.write("\n")
-            sys.stdout.flush()
-            asked = json.loads(line)
-            # Ends the process even inside a regular expression, which no exception could.
-            signal.alarm(asked["seconds"])
-            answer: dict[str, Any]
-            try:
-                answer = {"result": _call(store, asked["method"], asked["arguments"])}
-            except ProxyError as exc:
-                answer = {"error": str(exc)}
-            text = json.dumps(answer, default=_as_json)
-            signal.alarm(0)
-            sys.stdout.write(f"{text}\n")
-            sys.stdout.flush()
+    store: HistoryStore | None = None
+    for line in sys.stdin.buffer:
+        sys.stdout.write("\n")
+        sys.stdout.flush()
+        asked = json.loads(line)
+        # Ends the process even inside a regular expression, which no exception could.
+        signal.alarm(asked["seconds"])
+        answer: dict[str, Any] = {"id": asked["id"]}
+        try:
+            if asked["method"] == "wait":  # the folder of the history may not be there yet
+                _wait_for_proxy()
+                answer["result"] = None
+            else:
+                store = store or _store()
+                answer["result"] = _call(store, asked["method"], asked["arguments"])
+        except ProxyError as exc:
+            answer["error"] = str(exc)
+        text = json.dumps(answer, default=_as_json)
+        signal.alarm(0)
+        sys.stdout.write(f"{text}\n")
+        sys.stdout.flush()
 
 
 def main(arguments: list[str]) -> int:

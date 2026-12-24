@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import itertools
 import json
 import logging
 import time
@@ -60,7 +61,8 @@ class Channel(Protocol):
     def send(self, data: bytes, seconds: float) -> None: ...
 
     def receive(self, seconds: float) -> bytes:
-        """The next piece of its output, or nothing after its end."""
+        """The next piece of its output, or nothing after its end. Without time left, or
+        without output in that time, it raises TimeoutError."""
 
     def close(self) -> None: ...
 
@@ -73,6 +75,7 @@ class SandboxBackend:
     def __init__(self, open_channel: Callable[..., Awaitable[Channel]]) -> None:
         self._open_channel = open_channel
         self._idle: list[Channel] = []
+        self._numbers = itertools.count(1)
         self._threads = ThreadPoolExecutor(_MAX_CALLS, thread_name_prefix="proxy-call")
         self._ready = False
         self._starting = asyncio.Lock()
@@ -92,8 +95,12 @@ class SandboxBackend:
         return await self._run(method, arguments, seconds)
 
     async def _run(self, method: str, arguments: dict[str, Any], seconds: int) -> Any:
-        call = {"method": method, "arguments": arguments, "seconds": seconds}
-        line = json.dumps(call).encode() + b"\n"
+        call = {
+            "id": next(self._numbers),
+            "method": method,
+            "arguments": arguments,
+            "seconds": seconds,
+        }
         loop = asyncio.get_running_loop()
         while True:
             try:
@@ -101,28 +108,29 @@ class SandboxBackend:
             except IndexError:
                 channel, is_new = await self._open_channel(*_COMMAND), True
             try:
-                text = await loop.run_in_executor(
-                    self._threads, self._ask, channel, line, method, seconds
+                # The thread ends by itself, unless the connection to Docker knows no timeout.
+                answer = await asyncio.wait_for(
+                    loop.run_in_executor(self._threads, self._ask, channel, call),
+                    seconds + 2 * _GRACE_SECONDS,
                 )
                 break
+            except TimeoutError as exc:
+                channel.close()
+                raise _too_slow(method, seconds) from exc
             except _NotBegunError as exc:
                 # An idle process can have been ended by anyone in the sandbox.
                 if is_new:
                     raise _failed(method, channel) from exc
-        try:
-            answer: dict[str, Any] = dict(**json.loads(text))
-        except (TypeError, ValueError, RecursionError) as exc:
-            raise ProxyError(f"The proxy in the sandbox failed at {method}: odd answer") from exc
         if "error" in answer:
             raise ProxyError(str(answer["error"]))
         if "result" not in answer:
             raise ProxyError(f"The proxy in the sandbox failed at {method}: no result")
         return answer["result"]
 
-    def _ask(self, channel: Channel, line: bytes, method: str, seconds: int) -> bytes:
+    def _ask(self, channel: Channel, call: dict[str, Any]) -> dict[str, Any]:
         """Runs in a thread, also to its end when nobody waits for the answer any more."""
         try:
-            answer = _exchange(channel, line, method, seconds)
+            answer = _exchange(channel, call)
         except BaseException:
             channel.close()
             raise
@@ -237,15 +245,16 @@ class SandboxBackend:
         await self._call("delete_scope", scope_id=scope_id)
 
 
-def _exchange(channel: Channel, line: bytes, method: str, seconds: int) -> bytes:
+def _exchange(channel: Channel, call: dict[str, Any]) -> dict[str, Any]:
+    method, seconds = call["method"], call["seconds"]
     started = time.monotonic()
     deadline = started + seconds + _GRACE_SECONDS
     received = bytearray()
     try:
-        channel.send(line, seconds)
+        channel.send(json.dumps(call).encode() + b"\n", seconds)
         # First an empty line when the call begins, then the answer.
         while len(received) < 2 or not received.endswith(b"\n"):
-            piece = channel.receive(max(0.001, deadline - time.monotonic()))
+            piece = channel.receive(deadline - time.monotonic())
             if not piece:
                 raise ConnectionError
             received += piece
@@ -259,7 +268,13 @@ def _exchange(channel: Channel, line: bytes, method: str, seconds: int) -> bytes
         if time.monotonic() - started >= seconds:
             raise _too_slow(method, seconds) from exc
         raise _failed(method, channel) from exc
-    return bytes(received)
+    try:
+        answer: dict[str, Any] = dict(**json.loads(received))
+    except (TypeError, ValueError, RecursionError) as exc:
+        raise ProxyError(f"The proxy in the sandbox failed at {method}: odd answer") from exc
+    if answer.get("id") != call["id"]:  # what another program there wrote, or an old answer
+        raise ProxyError(f"The proxy in the sandbox failed at {method}: not its answer")
+    return answer
 
 
 def _failed(method: str, channel: Channel) -> ProxyError:
