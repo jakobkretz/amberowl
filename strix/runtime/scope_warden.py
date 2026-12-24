@@ -368,7 +368,9 @@ def _run_warden(docker_client: Any, sandbox: Any, plan: WardenPlan, image: str) 
         labels={WARDEN_LABEL: sandbox.id},
         detach=True,
         mem_limit="256m",
-        tmpfs={"/tmp": "size=64m"},  # noqa: S108  # nosec B108 - the warden's own /tmp
+        # The warden's own /tmp. In one that everybody may write to, Linux (fs.protected_regular)
+        # does not let root open the log that belongs to dnsmasq's user.
+        tmpfs={"/tmp": "size=64m,mode=755"},  # noqa: S108  # nosec B108
     )
 
 
