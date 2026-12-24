@@ -86,6 +86,15 @@ def resolve(
     return {**PRESETS.get(mode, PRESETS["deep"]), **(changes or {}), **consent}
 
 
+def without_consent(changes: Mapping[str, str]) -> tuple[dict[str, str], bool]:
+    """The changes, and apart from them whether every port may be asked for.
+
+    The consent belongs to one target and is kept in one place, ``all_ports``.
+    """
+    all_ports = changes.get("ports") == "all"
+    return {k: v for k, v in changes.items() if k != "ports" or not all_ports}, all_ports
+
+
 def of_checks(levels: Mapping[str, str]) -> dict[str, str]:
     """``levels`` without what the agents do."""
     return {name: value for name, value in levels.items() if name != TOPICS}

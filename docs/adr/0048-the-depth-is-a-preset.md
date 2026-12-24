@@ -36,7 +36,7 @@ The instructions of the agents stay bound to the depth. A quick scan with every 
 ## Consequences
 
 ### Positive
-- The web page can show and offer the values from the same table.
+- The web page shows and offers the values from the same table. A test compares its texts with it.
 - Adding a level to a check needs no new option.
 
 ### Negative

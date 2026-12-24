@@ -350,13 +350,13 @@ The start page asks for:
 The start page is laid out as tiles. The model, the targets and scope are large tiles; the test accounts and the brief are medium ones. The column with the name, depth, budget and the start button stays beside them. Below the medium tiles, small tiles show the value of each option. A click makes the tile grow to the full width and shows its fields inside it; another click on its title closes it, and what you typed stays:
 
 - **Rate limit** (`--rate-limit`): requests per second, from 0.1 to 1000. Empty means no limit.
+- **Checks** (`--check-level`, `--all-ports`): six tiles show what the depth sets: ports, hidden paths, known flaws, TLS, source code and agent topics. Each one can be changed, is marked then, and names the value of the depth. Another depth changes the tiles that were left alone, and **Reset** takes all changes back. With the **Old** checks only the agent topics are shown, with **Code changes only** none. A re-test shows ports and agent topics, because its checks run as in the earlier scan.
 - **Report language** (`--report-language`): the language of the report text the agents write, for example German. Code, requests and severity values stay as they are.
 - **CVSS** (`--cvss-version`): 4.0 (default) or 3.1.
 - **Files** (`--workspace-file`): one per line, as `PATH` or `PATH:DEST`, copied into the workspace. Up to 50.
 - **Secrets** (`--secret`): a name and a value for each, up to 50. A name has letters, digits, dots, dashes and underscores; a value may not start or end with a space, and the page warns about values under 6 characters.
 - **Code changes only** (`--scope-mode diff` and `--diff-base`): concentrates on the files changed against a base branch or commit. It needs a target that is a git repository.
 - **Rules** (`--fresh-rules`): shows the day of the built-in rules for the fixed checks and can load the newest for this scan. It gives a hint when the built-in ones are older than 45 days. Not shown with the **Old** checks.
-- **Ports** (`--all-ports`): lets the scan ask for all TCP ports of the target hosts instead of the most common ones. Not shown with the **Old** checks.
 - **Skills** (`--skills`): up to 20 skills, loaded into the root agent before the scan starts. Without any, the agents choose the skills themselves.
 
 Options given on the command line fill in the page, for example `amberowl gui --hard-scope --max-budget 10`. Values given there fill the tiles. Files and secrets given on the command line are listed in their tiles and stay; the page adds to them. Accounts from `--auth-profile` are kept, and the test accounts typed on the page are added to them.

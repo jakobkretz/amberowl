@@ -101,10 +101,8 @@ def _check_levels(args: argparse.Namespace) -> dict[str, str]:
             "a --retest runs the checks as the earlier scan did. --check-level can only "
             "set ports=all and topics"
         )
-    if changes.get("ports") == "all":
-        # One place for this consent: the web page shows it and can take it back.
-        args.all_ports = True
-        del changes["ports"]
+    changes, consent = check_levels.without_consent(changes)
+    args.all_ports = args.all_ports or consent
     return changes
 
 

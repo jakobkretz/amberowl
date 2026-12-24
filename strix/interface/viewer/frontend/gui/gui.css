@@ -351,6 +351,12 @@ button.expand { align-items: flex-start; padding: 0; border: 0; text-align: left
 .bare { margin: 0; padding: 0; border: 0; min-width: 0; }
 .bare:disabled { opacity: 0.6; }
 .options { display: grid; gap: 12px; }
+.levels-head { display: flex; align-items: center; gap: 10px; min-height: 30px; font-size: 14px; color: var(--muted); }
+.levels-head h2 { margin: 0; font-size: 15px; font-weight: 600; color: var(--text); }
+.levels-head [hidden] { display: none; }
+.levels .tiles { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+.choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
+.bare { display: grid; gap: 14px; }
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 12px; }
 .tile { min-width: 0; scroll-margin: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); transition: border-color 120ms, background-color 120ms; }
 .tile:has(> button:not(:disabled)):hover, .tile[data-open="true"] { border-color: var(--amber); }
@@ -360,6 +366,8 @@ button.expand { align-items: flex-start; padding: 0; border: 0; text-align: left
 .tile > button svg:last-of-type { transition: transform 200ms; }
 .tile > button span { font-size: 13px; color: var(--muted); }
 .tile > button strong { grid-column: 1 / -1; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.tile > button small { grid-column: 1 / -1; font-size: 12px; color: var(--faint); }
+.tile[data-changed="true"] > button small { color: var(--amber); }
 .tile[data-changed="true"] > button svg:first-of-type { color: var(--amber); }
 .tile[data-problem="true"] > button strong { color: var(--red); }
 .tile[data-open="true"] { grid-column: 1 / -1; background: var(--raised); }
