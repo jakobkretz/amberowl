@@ -312,7 +312,7 @@ async def test_a_list_does_not_carry_endless_addresses(backend: StoreBackend) ->
     backend.add(f"GET /{'a' * 9000}?{'b' * 9000} HTTP/1.1\r\nHost: shop.test\r\n\r\n")
     listed = await _say(backend, tools.list_requests)
     shown = listed["entries"][0]["request"]
-    assert (len(shown["path"]), len(shown["query"])) == (4000, 4000)
+    assert (len(shown["path"]), len(shown["query"])) == (4006, 4006)  # with " (cut)" at the end
 
 
 @pytest.mark.usefixtures("_hard_scope")
