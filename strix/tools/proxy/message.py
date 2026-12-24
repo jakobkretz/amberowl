@@ -15,7 +15,7 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 from urllib.parse import quote_plus, unquote_plus, urlencode, urlsplit
 
-from strix.core.secrets_vault import PLACEHOLDER_RE
+from strix.core.secrets_vault import PLACEHOLDER_RE, get_vault
 from strix.tools.proxy.backend import ProxyError, Target
 
 
@@ -103,17 +103,20 @@ class RequestText:
 
 
 def _unchunked(body: str) -> str:
-    raw, out = _encoded(body), bytearray()
-    while raw:
-        size_line, _, rest = raw.partition(b"\n")
+    raw, out, at = _encoded(body), bytearray(), 0
+    while at < len(raw):
+        end = raw.find(b"\n", at)
+        end = len(raw) if end < 0 else end
         try:
-            size = int(size_line.split(b";")[0].strip(), 16)
+            size = int(raw[at:end].split(b";")[0].strip(), 16)
         except ValueError:
             return body  # not chunked after all
         if size <= 0:
             break
-        out += rest[:size]
-        raw = rest[size:].removeprefix(b"\r").removeprefix(b"\n")
+        out += raw[end + 1 : end + 1 + size]
+        at = end + 1 + size
+        at += raw[at : at + 1] == b"\r"
+        at += raw[at : at + 1] == b"\n"
     return _decoded(bytes(out))
 
 
@@ -166,7 +169,8 @@ class Draft:
         if body != request.body:
             request = _with_body(request, body, keep=())
         if url != self.url:
-            if "Host" in request.headers and _netloc(url) != _netloc(self.url):
+            named = any(name.lower() == "host" for name in request.headers)
+            if named and _netloc(url) != _netloc(self.url):
                 request = request.with_headers({"Host": _netloc(url)})
             request = replace(request, path=_path(url))
         return Draft(url, request)
@@ -303,7 +307,8 @@ def response_summary(raw: bytes | None) -> dict[str, Any] | None:
     response = parse_response(raw)
     if response is None:
         return None
-    body = response.body.decode("utf-8", "replace")
+    # Masked before it is cut: half of a stored secret would not be recognized later.
+    body = get_vault().mask(response.body.decode("utf-8", "replace"))
     return {
         "status_code": response.status,
         "length": len(response.body),

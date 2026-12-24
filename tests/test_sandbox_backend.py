@@ -74,8 +74,6 @@ async def test_a_large_request_is_split_for_the_command_line() -> None:
     assert base64.b64decode(arguments["raw"]) == raw
     assert seconds > 60  # the program itself waits 30 seconds for an answer, after connecting
     assert max(map(len, session.commands[-1])) < 128 * 1024  # the limit of Linux
-    with pytest.raises(ProxyError, match=r"proxy_api\.send_request"):
-        await backend.replay(raw * 10, Target("t", 80, is_tls=False))
 
 
 class ExecTimeoutError(Exception):

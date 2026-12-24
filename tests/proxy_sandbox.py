@@ -19,6 +19,7 @@ import pytest
 
 
 if TYPE_CHECKING:
+    import io
     from collections.abc import Iterator
 
 
@@ -87,13 +88,17 @@ class LocalSandbox:
         assert done.returncode == 0, done.stderr
         return done.stdout
 
+    async def write(self, path: Path, data: io.BytesIO) -> None:
+        (self.modules.parent / path.relative_to("/workspace")).write_bytes(data.read())
+
     async def exec(
         self, *command: str, shell: bool = True, timeout: float | None = None, **_: Any
     ) -> Any:
         assert command[:2] == ("/usr/bin/python3", "/opt/strix-python/proxy_api.py")
         assert shell is False
         self.calls.append(command)
-        started, environment = self.python("sys.exit(proxy_api.main(sys.argv[1:]))", *command[2:])
+        parts = [part.replace("@/workspace", f"@{self.modules.parent}") for part in command[2:]]
+        started, environment = self.python("sys.exit(proxy_api.main(sys.argv[1:]))", *parts)
         process = await asyncio.create_subprocess_exec(
             *started, env=environment, stdout=subprocess.PIPE, stderr=subprocess.PIPE
         )

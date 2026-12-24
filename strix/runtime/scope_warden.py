@@ -165,10 +165,20 @@ def build_plan(
         elif rule.host:
             plan.passage_domains.append(rule.host)
             if not rule.wildcard:
-                plan.passage_static.extend(resolved.get(rule.host, []))
+                # A name that points to the cloud's metadata address does not open it.
+                plan.passage_static.extend(
+                    address
+                    for address in resolved.get(rule.host, [])
+                    if not _is_link_local(address)
+                )
     plan.allow_domains = sorted(set(plan.allow_domains))
     plan.passage_domains = sorted(set(plan.passage_domains))
     return plan
+
+
+def _is_link_local(address: str) -> bool:
+    ip = ipaddress.ip_address(address)
+    return (getattr(ip, "ipv4_mapped", None) or ip).is_link_local
 
 
 def render_nft(plan: WardenPlan) -> str:

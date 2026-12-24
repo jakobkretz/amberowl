@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from strix.tools.proxy.backend import ProxyError
-from strix.tools.proxy.history_store import HistoryStore
+from strix.tools.proxy.history_store import Answer, HistoryStore, Recording
 from strix.tools.proxy.sitemap import Place
 from tests.proxy_fakes import StoreBackend
 
@@ -153,3 +153,23 @@ def test_a_folder_does_not_swallow_its_neighbours(
         assert _ids(store.sitemap(parent_id=f"https://shop.test{folder}")) == [
             f"GET https://shop.test:443{folder}{endpoint}"
         ]
+
+
+def test_a_host_in_other_letters_is_the_same_place(store: HistoryStore) -> None:
+    for host in ("Case.test", "case.test"):
+        store.record(
+            Recording(
+                1.0,
+                "proxy",
+                host,
+                443,
+                is_tls=True,
+                method="GET",
+                path="/x",
+                query="",
+                raw=b"GET /x",
+                answer=Answer(200, b"HTTP/1.1 200 OK\r\n\r\n", 1.0),
+            )
+        )
+    listed = store.sitemap(parent_id="https://case.test:443/")
+    assert len(listed["entries"]) == 1

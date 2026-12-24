@@ -136,10 +136,15 @@ async def test_the_tools_work_in_the_real_sandbox(sandbox: Any, targets: _Contai
         sandbox, tools.repeat_request, request_id=number, modifications={"params": {"id": "2"}}
     )
     assert replay["response"]["body"] == '"/api/a?id=2"'
+    large = {"body": "x" * 2_000_000}
+    whole = await _say(sandbox, tools.repeat_request, request_id=number, modifications=large)
+    assert whole["request_id"], whole
+    assert "x" * 1000 in str((await sandbox.proxy.get_exchange(whole["request_id"])).request_raw)
+    assert (await sandbox.run("ls -A /workspace | grep -c proxy-call")).strip() == "0"
     tree = await _say(sandbox, tools.list_sitemap)
     assert [entry["id"] for entry in tree["entries"]] == [f"{shop}/"]
-    script = "from proxy_api import *; print(list_requests('source=replay').total)"
-    assert (await sandbox.run(f'python3 -c "{script}"')).strip() == "1"
+    script = "from proxy_api import *; print(list_requests('source=replay path=/api/a').total)"
+    assert (await sandbox.run(f'python3 -c "{script}"')).strip() == "2"
 
 
 @pytest.mark.parametrize("sandbox", ["open"], indirect=True)

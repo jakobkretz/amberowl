@@ -1,8 +1,8 @@
 """``ProxyBackend`` on the proxy and the history in the sandbox.
 
 Each call runs ``proxy_api.py`` in the sandbox once. So the proxy needs no port and no
-password that a hostile page in the sandbox's browser could try, calls do not wait for
-each other, and one that hangs is ended with its process.
+password that a hostile page in the sandbox's browser could try, and a call that hangs
+is ended with its process.
 
 What comes back is data of the sandbox: it is read as JSON and put into the types here,
 nothing in it is run.
@@ -12,9 +12,12 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import io
 import json
 import logging
+import uuid
 from datetime import datetime
+from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any
 
 from strix.tools.proxy.backend import (
@@ -65,12 +68,11 @@ class SandboxBackend:
     async def _run(self, method: str, arguments: dict[str, Any], seconds: int) -> Any:
         text = json.dumps({"method": method, "arguments": arguments}).encode()
         call = base64.b64encode(text).decode()
-        if len(call) > _MAX_CALL_CHARS:
-            raise ProxyError(
-                "This is too large for one call. Send it from a script in the sandbox with "
-                "proxy_api.send_request, which has no limit"
-            )
         parts = [call[i : i + _ARGUMENT_CHARS] for i in range(0, len(call), _ARGUMENT_CHARS)]
+        if len(call) > _MAX_CALL_CHARS:  # proxy_api.py deletes the file once it has read it
+            file = PurePosixPath(f"/workspace/.proxy-call-{uuid.uuid4().hex}")
+            await self._session.write(Path(file), io.BytesIO(text))
+            parts = [f"@{file}"]
         try:
             done = await self._session.exec(*_COMMAND, *parts, shell=False, timeout=seconds)
         except Exception as exc:
@@ -80,7 +82,7 @@ class SandboxBackend:
         if done.exit_code in {124, 137}:
             raise _too_slow(method, seconds)
         try:
-            answer: dict[str, Any] = dict(json.loads(done.stdout))
+            answer: dict[str, Any] = dict(**json.loads(done.stdout))
         except (TypeError, ValueError) as exc:
             said = done.stderr.decode("utf-8", "replace").strip().rpartition("\n")[2][:300]
             raise ProxyError(f"The proxy in the sandbox failed at {method}: {said}") from exc

@@ -31,8 +31,8 @@ func sentTo(t *testing.T, address string, isTLS bool, request string, limit time
 	if err != nil {
 		t.Fatal(err)
 	}
-	exchanges, elapsed := p.send(host, port, isTLS, []byte(request), limit)
-	found, err := keep(db, exchanges)
+	exchanges, left, elapsed := p.send(host, port, isTLS, []byte(request), limit)
+	found, err := keep(db, exchanges, left)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,8 +117,12 @@ func TestSendHTTP2WithoutTLSAndToAnHTTP1Target(t *testing.T) {
 	old := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = io.WriteString(w, r.Proto) }))
 	defer old.Close()
 	found, entries := sentTo(t, old.Listener.Addr().String(), true, request, 5*time.Second, nil)
-	if !strings.HasSuffix(string(found.Response), "HTTP/1.1") || !strings.HasPrefix(string(entries[0].request), "GET / HTTP/1.1\r\n") {
-		t.Errorf("target without HTTP/2: %+v", found)
+	if !strings.HasSuffix(string(found.Response), "HTTP/1.1") || string(entries[0].request) != "GET / HTTP/1.1\r\nhost: a\r\n\r\n" {
+		t.Errorf("target without HTTP/2: %+v %q", found, entries[0].request)
+	}
+	found, entries = sentTo(t, old.Listener.Addr().String(), true, "GET / HTTP/2\nhost: a\n\n", 5*time.Second, nil)
+	if !strings.HasSuffix(string(found.Response), "HTTP/1.1") || string(entries[0].request) != "GET / HTTP/1.1\r\nhost: a\n\n" {
+		t.Errorf("target without HTTP/2, short line: %+v %q", found, entries[0].request)
 	}
 }
 

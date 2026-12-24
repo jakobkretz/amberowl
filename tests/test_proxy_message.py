@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import time
 from datetime import UTC, datetime
 from typing import Any
 
 import pytest
 
+from strix.core import secrets_vault
+from strix.core.secrets_vault import SecretVault
 from strix.tools.proxy.backend import ProxyError, RequestInfo, Target
 from strix.tools.proxy.message import (
     built,
@@ -205,6 +208,24 @@ def test_a_response_is_shown_with_its_real_length() -> None:
     assert (shown["status_code"], shown["headers"]) == (201, {"X-A": "b:c"})
     assert (shown["length"], shown["body_truncated"]) == (2 * 8193, True)
     assert len(shown["body"]) == 8192
+
+
+def test_a_secret_at_the_cut_of_a_response_is_masked(monkeypatch: pytest.MonkeyPatch) -> None:
+    vault = SecretVault()
+    vault.register("token", "tok-123456789")
+    monkeypatch.setattr(secrets_vault, "_VAULT", vault)
+    raw = b"HTTP/1.1 200 OK\r\n\r\n" + b"x" * 8186 + b"tok-123456789"
+    shown = response_summary(raw)
+    assert shown is not None
+    assert "tok-" not in shown["body"]
+
+
+def test_many_chunks_are_put_together_quickly() -> None:
+    chunks = b"1\r\na\r\n" * 200_000 + b"0\r\n\r\n"
+    raw = b"POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n" + chunks
+    begun = time.process_time()
+    assert parse_request(raw).content == "a" * 200_000
+    assert time.process_time() - begun < 5
 
 
 @pytest.mark.parametrize("raw", [None, b"", b"garbage", b"HTTP/1.1 abc\r\n\r\n"])

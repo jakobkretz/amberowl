@@ -29,7 +29,6 @@ from strix.tools.proxy.backend import (
     ReplayOutcome,
     Target,
 )
-from strix.tools.proxy.history_filter import FilterError
 from strix.tools.proxy.history_store import HistoryStore
 from strix.tools.proxy.message import modified, response_summary
 
@@ -42,6 +41,7 @@ PROXY = ("127.0.0.1", 48080)
 HISTORY = Path("/home/pentester/.amberowl-proxy/history.db")
 _SENDER = "/usr/local/bin/amberowl-proxy"
 _ANSWER_SECONDS = 30
+_SENDER_SECONDS = 150  # connecting and TLS have limits of their own
 _START_SECONDS = 40.0
 
 
@@ -92,6 +92,8 @@ def repeat_request(
     ``.response_raw`` holds the answer, ``.request_id`` the id of the new exchange.
     """
     recorded = view_request(request_id)
+    if problem := recorded.why_not_repeatable(new_body="body" in (modifications or {})):
+        raise ProxyError(problem)
     draft = modified(recorded.request, recorded.request_raw or b"", modifications or {})
     target = draft.target
     return send_request(
@@ -110,10 +112,15 @@ def send_request(raw: bytes, *, host: str, port: int, is_tls: bool) -> ReplayOut
     command += ["-target", target, "-limit", f"{_ANSWER_SECONDS}s", f"-tls={str(is_tls).lower()}"]
     if upstream := os.environ.get("STRIX_PROXY_UPSTREAM"):
         command += ["-upstream", upstream]
-    done = subprocess.run(command, input=raw, capture_output=True, check=False)  # noqa: S603  # nosec B603
+    try:
+        done = subprocess.run(  # noqa: S603  # nosec B603
+            command, input=raw, capture_output=True, check=False, timeout=_SENDER_SECONDS
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise ProxyError("The sender did not end. The request may have reached the target") from exc
     if done.returncode != 0:
         said = done.stderr.decode("utf-8", "replace").strip()[-500:]
-        raise ProxyError(f"The request could not be sent: {said}")
+        raise ProxyError(f"The sender failed: {said}")
     found = json.loads(done.stdout)
     response = found.get("response")
     return ReplayOutcome(
@@ -212,14 +219,18 @@ def _as_json(value: Any) -> Any:
 
 def main(arguments: list[str]) -> int:
     if len(arguments) < 2 or arguments[0] != "call":
-        sys.stderr.write("usage: proxy_api.py call BASE64...\n")
+        sys.stderr.write("usage: proxy_api.py call BASE64... | @FILE\n")
         return 2
-    asked = json.loads(base64.b64decode("".join(arguments[1:])))
+    if arguments[1].startswith("@"):
+        file = Path(arguments[1][1:])
+        text = file.read_bytes()
+        file.unlink()
+    else:
+        text = base64.b64decode("".join(arguments[1:]))
+    asked = json.loads(text)
     answer: dict[str, Any]
     try:
         answer = {"result": _call(asked["method"], asked["arguments"])}
-    except FilterError as exc:
-        answer = {"error": str(exc), "code": exc.code, "suggestion": exc.suggestion}
     except ProxyError as exc:
         answer = {"error": str(exc)}
     json.dump(answer, sys.stdout, default=_as_json)

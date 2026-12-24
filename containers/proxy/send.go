@@ -12,6 +12,7 @@ import (
 	"net"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -20,8 +21,13 @@ import (
 	"golang.org/x/net/http2/hpack"
 )
 
-// moreTime is how long an answer nobody asked for is waited for.
-const moreTime = time.Second
+const (
+	// moreTime is how long an answer nobody asked for is waited for.
+	moreTime = time.Second
+	// maxExchanges is how many exchanges of one request are recorded. A target can send
+	// answers nobody asked for without end.
+	maxExchanges = 20
+)
 
 // Signs of a request that may reach the target as two: an encoded line break, another
 // request in the body, or a header that decides where a request ends.
@@ -61,13 +67,13 @@ func sendCommand(args []string) error {
 	}
 	p := newProxy(nil, newCollector(), *own)
 	p.upstream = *upstream
-	exchanges, elapsed := p.send(host, port, *isTLS, request, *limit)
-	db, err := openHistory(*history)
+	db, err := openHistory(*history) // before anything is sent, which must not happen in vain
 	if err != nil {
-		return err
+		return fmt.Errorf("nothing was sent, the history cannot be opened: %w", err)
 	}
 	defer db.Close()
-	found, err := keep(db, exchanges)
+	exchanges, left, elapsed := p.send(host, port, *isTLS, request, *limit)
+	found, err := keep(db, exchanges, left)
 	if err != nil {
 		return err
 	}
@@ -80,8 +86,9 @@ func newCollector() *recorder {
 	return &recorder{finished: make(chan finished), sessions: map[*session]struct{}{}}
 }
 
-// keep stores the exchanges. The first one is the outcome, the others are named in its note.
-func keep(db querier, exchanges []finished) (outcome, error) {
+// keep stores the exchanges. The first one is the outcome, the others are named in its note,
+// with the number of those that were left out.
+func keep(db querier, exchanges []finished, left int) (outcome, error) {
 	var found outcome
 	var more []string
 	for i, e := range exchanges {
@@ -105,25 +112,31 @@ func keep(db querier, exchanges []finished) (outcome, error) {
 	}
 	if len(more) > 0 {
 		note := "more than one exchange happened on this connection, see the history entries " + strings.Join(more, ", ")
+		if left > 0 {
+			note += fmt.Sprintf("; %d more were not recorded", left)
+		}
 		found.Note = strings.TrimPrefix(found.Note+"; "+note, "; ")
 	}
 	return found, nil
 }
 
-// send sends the request as it is and returns what happened, the exchange itself first.
-// The time ends with the answer.
-func (p *proxy) send(host string, port int, isTLS bool, request []byte, limit time.Duration) ([]finished, time.Duration) {
-	var exchanges []finished
+// send sends the request as it is and returns what happened, the exchange itself first, and
+// how many exchanges were left out. The time ends with the answer.
+func (p *proxy) send(host string, port int, isTLS bool, request []byte, limit time.Duration) (exchanges []finished, left int, elapsed time.Duration) {
 	var collecting sync.WaitGroup
 	collecting.Go(func() {
 		for e := range p.out.finished {
-			exchanges = append(exchanges, e)
+			if len(exchanges) < maxExchanges {
+				exchanges = append(exchanges, e)
+			} else {
+				left++
+			}
 		}
 	})
-	elapsed := p.exchange(host, port, isTLS, request, limit)
+	elapsed = p.exchange(host, port, isTLS, request, limit)
 	close(p.out.finished)
 	collecting.Wait()
-	return exchanges, elapsed
+	return exchanges, left, elapsed
 }
 
 func (p *proxy) exchange(host string, port int, isTLS bool, request []byte, limit time.Duration) time.Duration {
@@ -136,41 +149,41 @@ func (p *proxy) exchange(host string, port int, isTLS bool, request []byte, limi
 	defer conn.Close()
 	s := p.out.session(host, port, isTLS)
 	begun = time.Now()
-	_ = conn.SetReadDeadline(begun.Add(limit))
+	// Closing ends everything that waits, also a write to a target that does not read.
+	end := time.AfterFunc(limit, func() { conn.Close() })
+	defer end.Stop()
 	if protocol == "h2" {
 		next := newHTTP2(s)
-		next.client.skip = len(preface)
+		next.client.skip, next.noPush = len(preface), true
 		s.reader = next
 		err = sendHTTP2(&watched{conn, s}, request, isTLS)
 		elapsed := time.Since(begun)
-		s.end(err == nil, reasonOf(err, limit))
+		s.end(err == nil, reasonOf(err, limit, elapsed))
 		return elapsed
 	}
 	if wantsHTTP2(request) {
 		line, rest, _ := bytes.Cut(request, []byte("\n"))
-		request = append(append(line[:bytes.LastIndex(line, []byte(" "))], " HTTP/1.1\r\n"...), rest...)
+		request = slices.Concat(line[:bytes.LastIndexByte(line, ' ')], []byte(" HTTP/1.1\r\n"), rest)
 	}
-	go func() { // the target may answer before it has read everything
-		_, _ = (&watched{conn, s}).Write(request)
-	}()
-	err = readAnswers(&watched{conn, s}, s)
+	s.see(true, request)
+	go func() { _, _ = conn.Write(request) }() // the target may answer before it has read everything
+	surplus, err := readAnswers(&watched{conn, s}, s)
 	elapsed := time.Since(begun)
-	if err == nil && maySplit.Match(request) {
-		_ = conn.SetReadDeadline(time.Now().Add(moreTime))
+	if err == nil && (surplus || maySplit.Match(request)) && end.Reset(moreTime) {
 		_, _ = io.Copy(io.Discard, &watched{conn, s})
 		s.end(false, "")
 		return elapsed
 	}
-	s.end(errors.Is(err, io.EOF), reasonOf(err, limit))
+	s.end(errors.Is(err, io.EOF) && elapsed < limit, reasonOf(err, limit, elapsed))
 	return elapsed
 }
 
-func reasonOf(err error, limit time.Duration) string {
+func reasonOf(err error, limit, elapsed time.Duration) string {
 	switch {
+	case err != nil && elapsed >= limit:
+		return fmt.Sprintf("no complete answer within %s; the request may have reached the target", limit)
 	case err == nil, errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
 		return noteTargetLeft
-	case errors.Is(err, os.ErrDeadlineExceeded):
-		return fmt.Sprintf("no complete answer within %s; the request may have reached the target", limit)
 	}
 	return err.Error()
 }
@@ -214,24 +227,32 @@ func (w *watched) Write(b []byte) (int, error) {
 }
 
 // readAnswers reads until every request has an answer. It ends with io.EOF when the target
-// closes the connection, which can be the end of an answer.
-func readAnswers(from io.Reader, s *session) error {
+// closes the connection, which can be the end of an answer. Bytes after the last complete
+// request are surplus.
+func readAnswers(from io.Reader, s *session) (surplus bool, err error) {
 	buffer := make([]byte, 32<<10)
-	for !s.satisfied() {
+	for {
+		done, surplus := s.satisfied()
+		if done {
+			return surplus, nil
+		}
 		if _, err := from.Read(buffer); err != nil {
-			return err
+			return false, err
 		}
 	}
-	return nil
 }
 
 // satisfied reports whether nothing more has to come: also when the target has answered a
 // request that is not complete.
-func (s *session) satisfied() bool {
+func (s *session) satisfied() (done, surplus bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	h, ok := s.reader.(*http1)
-	return s.over || s.switched || ok && h.answers > 0 && len(h.waiting) == 0
+	if s.over || s.switched || !ok || h.answers == 0 {
+		return s.over || s.switched, false
+	}
+	surplus = len(h.waiting) == 1 && h.waiting[0] == h.sending && !h.requestHead
+	return surplus || len(h.waiting) == 0, surplus
 }
 
 // --- HTTP/2 ---
@@ -310,6 +331,7 @@ func sendHTTP2(conn io.ReadWriter, request []byte, isTLS bool) error {
 	}
 	// What the target lets us send: on the connection, on the stream, and for new streams.
 	all, one, initial := int64(65535), int64(65535), int64(65535)
+	ends := false // whether the header fields of the answer are the end of it
 	for {
 		for len(body) > 0 && all > 0 && one > 0 {
 			n := int(min(int64(len(body)), all, one, int64(size)))
@@ -331,7 +353,7 @@ func sendHTTP2(conn io.ReadWriter, request []byte, isTLS bool) error {
 			if v, ok := f.Value(framing2.SettingInitialWindowSize); ok {
 				one, initial = one+int64(v)-initial, int64(v)
 			}
-			if v, ok := f.Value(framing2.SettingMaxFrameSize); ok {
+			if v, ok := f.Value(framing2.SettingMaxFrameSize); ok && v >= 1<<14 && v < 1<<24 {
 				size = int(v)
 			}
 			err = framer.WriteSettingsAck()
@@ -355,8 +377,21 @@ func sendHTTP2(conn io.ReadWriter, request []byte, isTLS bool) error {
 		if err != nil {
 			return err
 		}
-		if ends := frame.Header(); ends.StreamID == stream && ends.Flags.Has(framing2.FlagDataEndStream) &&
-			(ends.Type == framing2.FrameData || ends.Type == framing2.FrameHeaders) {
+		header := frame.Header()
+		if header.StreamID != stream {
+			continue
+		}
+		complete := false
+		switch header.Type {
+		case framing2.FrameData:
+			complete = header.Flags.Has(framing2.FlagDataEndStream)
+		case framing2.FrameHeaders:
+			ends = header.Flags.Has(framing2.FlagHeadersEndStream)
+			complete = ends && header.Flags.Has(framing2.FlagHeadersEndHeaders)
+		case framing2.FrameContinuation:
+			complete = ends && header.Flags.Has(framing2.FlagContinuationEndHeaders)
+		}
+		if complete {
 			return nil
 		}
 	}

@@ -84,6 +84,8 @@ _INFO = (
     "id, host, port, method, path, query, is_tls, created_at, "
     "status, response_length, answered_at, roundtrip_ms"
 )
+# A page may make a browser ask for addresses of a megabyte, a thousand to a list.
+_SHORT_INFO = _INFO.replace("path, query", "substr(path, 1, 4000), substr(query, 1, 4000)")
 # Never NULL, or requests without an answer would drop out between two pages.
 _SORT_KEYS: dict[SortBy, str] = {
     "timestamp": "created_at",
@@ -228,7 +230,7 @@ class HistoryStore:
             values += _read_cursor(after, sort_by)
         count = max(1, min(first, _MAX_ROWS))
         found = self._db.execute(
-            f"SELECT {key}, {_INFO} FROM exchanges WHERE {' AND '.join(where)} "  # noqa: S608  # nosec B608
+            f"SELECT {key}, {_SHORT_INFO} FROM exchanges WHERE {' AND '.join(where)} "  # noqa: S608  # nosec B608
             f"ORDER BY {key} {direction}, id {direction} LIMIT ?",
             [*values, count + 1],
         ).fetchall()
@@ -328,7 +330,8 @@ class HistoryStore:
             "SELECT host, port, is_tls, method, path, count(*), max(id), "  # noqa: S608  # nosec B608
             "group_concat(DISTINCT status) FROM exchanges "
             f"WHERE protocol != 'websocket' AND method != '' AND {where} "
-            "GROUP BY host, port, is_tls, method, path ORDER BY host, port, path, method",
+            "GROUP BY host COLLATE NOCASE, port, is_tls, method, path "
+            "ORDER BY host, port, path, method",
             values,
         ).fetchall()
 

@@ -91,6 +91,10 @@ def test_apply_changes_exactly_one_input() -> None:
     assert gone == {"items": [{"qty": 1}]}
     assert json.loads(body) == {"items": [{"price": 5, "qty": 1}]}  # input untouched
 
+    odd = b"name=M\xfcller&b=2".decode("utf-8", "surrogateescape")
+    kept = apply("https://t.test/x", odd, Point("form", "b", "2"), Mutation("syntax", "quote", "3"))
+    assert kept.body == "name=M%FCller&b=3"
+
     form = apply(
         "https://t.test/x", "a=1&b=2", Point("form", "b", "2"), Mutation("syntax", "quote", "2'")
     )

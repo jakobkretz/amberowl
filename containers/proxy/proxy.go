@@ -196,7 +196,7 @@ func readHead(client peeked) (head []byte, whole bool, err error) {
 			continue
 		}
 		head = append(head, line...)
-		if len(head) > bodyLimit {
+		if len(head) > headLimit {
 			return nil, false, errTooLong
 		}
 		if err == nil && (len(line) == 1 || len(line) == 2 && line[0] == '\r') && head[len(head)-len(line)-1] == '\n' {

@@ -349,3 +349,17 @@ async def test_stored_secrets_are_filled_in_and_never_shown(
     await say(tools.view_sitemap_entry, entry_id=f"http://127.0.0.1:{shop}/")
     again = await say(tools.repeat_request, request_id=number)
     assert json.loads(again)["success"] is True
+
+
+async def test_a_large_upload_is_repeated_whole(sandbox: LocalSandbox, shop: int) -> None:
+    body = "x" * 3_000_000
+    _browse(sandbox, shop, "/upload", body=body)
+    replay = await _say(
+        sandbox, tools.repeat_request, request_id="1", modifications={"headers": {"X-User": "b"}}
+    )
+    assert replay["success"] is True, replay
+    sent = await SandboxBackend(cast("Any", sandbox)).get_exchange(replay["request_id"])
+    assert sent is not None
+    assert (sent.request_raw or b"").endswith(b"\r\n\r\n" + body.encode())
+    assert sent.note is None
+    assert list(sandbox.modules.parent.glob(".proxy-call-*")) == []

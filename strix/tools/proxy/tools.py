@@ -11,6 +11,7 @@ import re
 from dataclasses import is_dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Literal
+from urllib.parse import urlsplit
 
 from agents import RunContextWrapper, function_tool
 from agents.tool import default_tool_timeout_error_message
@@ -424,6 +425,8 @@ async def repeat_request(
         if result is None or result.request_raw is None:
             return None
         original = result.request
+        if problem := result.why_not_repeatable(new_body="body" in mods):
+            raise ProxyError(problem)
         draft = modified(original, result.request_raw, mods)
         # The action check below judges the request as the agent wrote it, with
         # placeholders; only the bytes sent carry the stored values.
@@ -440,6 +443,9 @@ async def repeat_request(
         }
         # Header values stay out of the check, so it is told when the captured
         # request's own credentials would go to a host they were not captured from.
+        named = [v for k, v in draft.request.headers.items() if k.lower() == "host"]
+        if any(v.lower() != urlsplit(draft.url).netloc.lower() for v in named):
+            arguments["host_header"] = printable(named[-1])
         carried = _carried_credentials(parse_request(result.request_raw), draft.request)
         captured_host, sent_to = original.host.lower(), filled.target.host.lower()
         if carried and captured_host and sent_to != captured_host:
@@ -538,7 +544,9 @@ async def target_health(
         )
     size = max(20, min(int(window), 1000))
     try:
-        page = await client.list_requests(filter_=f'host="{host}"' if host else None, first=size)
+        # WebSocket messages are no answers: they would hide the blocked ones.
+        answers = "-method=WEBSOCKET" + (f" host={host}" if host else "")
+        page = await client.list_requests(filter_=answers, first=size)
         entries: list[dict[str, Any]] = [
             {
                 "id": row.request.id,

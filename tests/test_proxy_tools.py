@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from typing import TYPE_CHECKING, Any, get_args
+from typing import TYPE_CHECKING, Any, cast, get_args
 
 import pytest
 from agents.tool_context import ToolContext
@@ -13,8 +13,9 @@ from agents.tool_context import ToolContext
 from strix.core import scope_policy
 from strix.core.scope_policy import ScopePolicy
 from strix.tools.proxy import tools
-from strix.tools.proxy.backend import SortBy, Target
+from strix.tools.proxy.backend import ProxyError, SortBy, Target
 from strix.tools.proxy.history_filter import describe_fields
+from strix.tools.proxy.replay_transport import ProxyTransport
 from strix.tools.proxy.tools import existing_request_ids
 from tests.proxy_fakes import StoreBackend
 
@@ -272,6 +273,48 @@ async def test_a_mistake_sends_nothing(
     assert backend.sent == []
 
 
+async def test_what_cannot_be_repeated_as_it_was_says_so(backend: StoreBackend) -> None:
+    upload = "POST / HTTP/1.1\r\nHost: shop.test\r\nContent-Length: 99\r\n\r\npart"
+    note = "only the first 10485760 bytes of the request body were recorded"
+    backend.add(upload, error=note)
+    backend.add('{"op": "delete"}', None, method="WEBSOCKET", protocol="websocket")
+    for request_id, reason in (("1", "not complete"), ("2", "WebSocket")):
+        answer = await _say(backend, tools.repeat_request, request_id=request_id)
+        assert answer["success"] is False
+        assert reason in answer["error"]
+        with pytest.raises(ProxyError, match=reason):
+            await ProxyTransport(cast("Any", backend)).fetch(request_id)
+    assert backend.sent == []
+    answer = await _say(
+        backend, tools.repeat_request, request_id="1", modifications={"body": "all"}
+    )
+    assert answer["success"] is True
+
+
+async def test_the_check_is_told_of_another_host_header(
+    backend: StoreBackend, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked: list[dict[str, Any]] = []
+
+    async def check(_ctx: Any, _tool: str, arguments: dict[str, Any]) -> None:
+        asked.append(arguments)
+
+    monkeypatch.setattr(tools, "check_action", check)
+    backend.add()
+    for headers in ({}, {"hOst": "admin.internal"}):
+        await _say(
+            backend, tools.repeat_request, request_id="1", modifications={"headers": headers}
+        )
+    assert [arguments.get("host_header") for arguments in asked] == [None, "admin.internal"]
+
+
+async def test_a_list_does_not_carry_endless_addresses(backend: StoreBackend) -> None:
+    backend.add(f"GET /{'a' * 9000}?{'b' * 9000} HTTP/1.1\r\nHost: shop.test\r\n\r\n")
+    listed = await _say(backend, tools.list_requests)
+    shown = listed["entries"][0]["request"]
+    assert (len(shown["path"]), len(shown["query"])) == (4000, 4000)
+
+
 @pytest.mark.usefixtures("_hard_scope")
 @pytest.mark.parametrize(
     "url",
@@ -294,6 +337,15 @@ async def test_a_replay_never_leaves_a_hard_scope(backend: StoreBackend, url: st
 
 
 # --- target_health, sitemap, scope_rules ---
+
+
+async def test_websocket_messages_do_not_hide_blocked_answers(backend: StoreBackend) -> None:
+    for _ in range(10):
+        backend.add(response="HTTP/1.1 429 Slow down\r\n\r\n")
+    for _ in range(40):
+        backend.add("message", None, method="WEBSOCKET", protocol="websocket")
+    health = await _say(backend, tools.target_health, host="shop.test", window=20)
+    assert [host["state"] for host in health["hosts"]] == ["rate_limited"]
 
 
 async def test_the_health_of_a_host_counts_only_its_answers(backend: StoreBackend) -> None:

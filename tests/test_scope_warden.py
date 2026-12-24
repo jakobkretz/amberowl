@@ -50,6 +50,14 @@ def test_plan_splits_static_addresses_domains_and_passage(policy: ScopePolicy) -
     assert plan.tool_domains == list(scope_policy.PUBLIC_OAST_DOMAINS)
 
 
+def test_a_sign_in_host_does_not_open_the_metadata_address(policy: ScopePolicy) -> None:
+    for address in ("169.254.169.254", "fe80::1", "::ffff:169.254.169.254"):
+        plan = scope_warden.build_plan(
+            policy, resolvers=[], resolved={"sso.idp.test": [address, "10.1.2.3"]}, environ={}
+        )
+        assert plan.passage_static == ["10.1.2.3"]
+
+
 def test_a_self_hosted_oast_server_replaces_the_public_pool(policy: ScopePolicy) -> None:
     plan = _plan(policy, STRIX_OAST_SERVER="https://oast.corp.example:8443/")
 

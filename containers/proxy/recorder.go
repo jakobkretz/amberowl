@@ -123,7 +123,14 @@ func openHistory(path string) (*sql.DB, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	if _, err = db.Exec(schema); err != nil {
+	// SQLite does not wait when two processes set up a new file at once.
+	for range 50 {
+		if _, err = db.Exec(schema); !isBusy(err) {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if err != nil {
 		db.Close()
 		return nil, err
 	}

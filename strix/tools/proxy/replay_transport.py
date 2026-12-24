@@ -14,6 +14,7 @@ from strix.core.http_diff import HttpResponse
 from strix.core.replay import CapturedRequest, SentResponse
 from strix.core.scope_policy import request_refusal
 from strix.core.secrets_vault import UnknownPlaceholderError, get_vault
+from strix.tools.proxy.backend import ProxyError
 from strix.tools.proxy.message import built, origin, parse_request, parse_response
 
 
@@ -45,6 +46,8 @@ class ProxyTransport:
         result = await self._client.get_exchange(request_id)
         if result is None or result.request_raw is None:
             return None
+        if problem := result.why_not_repeatable(new_body=False):
+            raise ProxyError(problem)
         request = parse_request(result.request_raw)
         # A byte that is no text would break the files the results are written to.
         path = _NO_TEXT.sub(lambda byte: f"%{ord(byte[0]) - 0xDC00:02X}", request.path)

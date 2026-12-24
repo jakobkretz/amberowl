@@ -34,6 +34,10 @@ class ProxyError(Exception):
     """The proxy refused a call or failed at it, for example over a bad filter."""
 
 
+# From the proxy, see cutNote in containers/proxy/session.go.
+_CUT_BODY = "bytes of the request body were recorded"
+
+
 @dataclass(frozen=True)
 class RequestInfo:
     """A recorded request. ``id`` is a number as text and grows with each request."""
@@ -101,6 +105,14 @@ class Exchange:
     request_raw: bytes | None
     response_raw: bytes | None
     note: str | None = None
+
+    def why_not_repeatable(self, *, new_body: bool) -> str | None:
+        """The reason why this entry cannot be sent again as a request."""
+        if self.request.method == "WEBSOCKET":
+            return "This is a WebSocket message. Only the request that opened it can be repeated"
+        if not new_body and _CUT_BODY in (self.note or ""):
+            return "The recorded request body is not complete. Give a new body, or send it yourself"
+        return None
 
 
 @dataclass(frozen=True)

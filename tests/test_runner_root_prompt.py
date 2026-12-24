@@ -1,3 +1,4 @@
+# Modified for amberowl, © 2026 Jakob Kretz. Original: Strix, © 2025 OmniSecure Inc. (Apache-2.0)
 """Tests for root scan prompt options in run_strix_scan.
 
 Verify that ``root_instructions_override`` and ``extra_system_prompt_context``
