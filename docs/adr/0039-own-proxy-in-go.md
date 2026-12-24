@@ -1,8 +1,10 @@
-# ADR-0038: The recording proxy is amberowl's own, written in Go
+# ADR-0039: The recording proxy is amberowl's own, written in Go
 
 **Date**: 2026-12-24
 **Status**: accepted
 **Deciders**: fork maintainer
+
+**Note (2026-12-24)**: the proxy tools use this proxy since ADR-0040 removed Caido. The sentence in Decision that says the proxy tools still use Caido describes the state when this record was written.
 
 ## Context
 
