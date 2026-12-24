@@ -35,7 +35,7 @@ The history holds the real values of credentials. It stays in the sandbox. Nothi
 
 ## How the Agent Reaches the History
 
-The host starts `proxy_api.py serve` in the sandbox and keeps its input and output open over one Docker exec stream. Each call is one line of JSON, and the answer is one line of JSON. A process works on one call at a time. Up to 8 idle processes are kept for the next calls, and up to 64 calls can run at once; the others wait. A process that hangs ends itself when the time of its call is up (60 seconds for most calls, 75 for a replay, 50 for the first start). An idle process that was ended is replaced by another for the next call. Requests, including the values of filled-in secrets, are not put on a command line or into a file in the sandbox (ADR-0041).
+The host starts `proxy_api.py serve` in the sandbox and keeps its input and output open over one Docker exec stream. Each call is one line of JSON, and the answer is one line of JSON. A process works on one call at a time. Up to 8 idle processes are kept for the next calls, and up to 64 calls can run at once; the others wait. A process that hangs ends itself when the time of its call is up (60 seconds for most calls, 75 for a replay, 50 for the first start). An idle process that was ended is replaced by another for the next call. Requests, including the values of filled-in secrets, are not put on a command line or into a file in the sandbox (ADR-0043).
 
 ## Limits
 
