@@ -116,6 +116,17 @@ async def test_a_model_that_does_not_answer_starts_nothing(
     assert not page.scan.started.is_set()
 
 
+async def test_the_start_page_keeps_the_place_of_the_scrollbar(
+    page: _Start, browser_page: Page
+) -> None:
+    """Without it, all tiles change their width when opening one makes the page scroll."""
+    await browser_page.goto(page.runtime.web.url)
+    gutter = await browser_page.locator("main.setup").evaluate(
+        "page => getComputedStyle(page).scrollbarGutter"
+    )
+    assert gutter == "stable"
+
+
 @pytest.mark.parametrize("allowed", [True, False])
 async def test_an_approval_is_answered_with_a_click(
     gui: _Gui, browser_page: Page, monkeypatch: pytest.MonkeyPatch, allowed: bool
