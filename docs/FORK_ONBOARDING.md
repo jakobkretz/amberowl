@@ -37,7 +37,7 @@ CLI (strix/interface)          parses flags, builds the scan config
 - **Sandbox start**: `strix/runtime/docker_client.py`, hard-scope warden in `strix/runtime/scope_warden.py`
 - **Reporting**: `strix/tools/reporting/tool.py` (what agents file), `strix/report/` (what gets written)
 - **Settings and env vars**: `strix/config/settings.py`
-- **Version**: `strix/amberowl_version.py`, with a copy in `strix/fork_version.py` for installations of 1.49.0 and older ([ADR-0041](adr/0041-the-version-file-can-be-renamed.md))
+- **Version**: `strix/amberowl_version.py`, with a copy in `strix/fork_version.py` for installations of 1.49.0 and older ([ADR-0042](adr/0042-the-version-file-can-be-renamed.md))
 - **Name shown to users** (amberowl; packages and variables keep `strix`): `strix/interface/branding.py`
 
 ## Directory Map

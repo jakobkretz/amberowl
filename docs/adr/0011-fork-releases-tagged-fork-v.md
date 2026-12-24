@@ -4,7 +4,7 @@
 **Status**: accepted
 **Deciders**: fork maintainer
 
-> The version file is now `strix/amberowl_version.py` with `VERSION`, see [ADR-0041](0041-the-version-file-can-be-renamed.md).
+> The version file is now `strix/amberowl_version.py` with `VERSION`, see [ADR-0042](0042-the-version-file-can-be-renamed.md).
 
 ## Context
 

@@ -1,4 +1,4 @@
-# ADR-0041: The version moves to a file of its own name
+# ADR-0042: The version moves to a file of its own name
 
 **Date**: 2026-12-24
 **Status**: accepted
