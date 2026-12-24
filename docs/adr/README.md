@@ -47,4 +47,5 @@ New records use [template.md](template.md) and the next free number. A record th
 | [0039](0039-own-proxy-in-go.md) | The recording proxy is amberowl's own, written in Go | accepted | 2026-12-24 |
 | [0040](0040-caido-removed.md) | Caido is removed | accepted; its one process per call superseded by 0043 | 2026-12-24 |
 | [0041](0041-licence-rules-for-a-published-image.md) | Licence rules for a published sandbox image | proposed | 2026-12-23 |
+| [0042](0042-the-version-file-can-be-renamed.md) | The version moves to a file of its own name | accepted | 2026-12-24 |
 | [0043](0043-open-channel-and-search-index.md) | Calls go over an open channel, and a search index narrows the searches | accepted | 2026-12-24 |
