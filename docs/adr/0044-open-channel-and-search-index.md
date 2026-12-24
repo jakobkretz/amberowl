@@ -1,4 +1,4 @@
-# ADR-0043: Calls go over an open channel, and a search index narrows the searches
+# ADR-0044: Calls go over an open channel, and a search index narrows the searches
 
 **Date**: 2026-12-24
 **Status**: accepted

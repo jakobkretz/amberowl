@@ -4,7 +4,7 @@
 **Status**: accepted
 **Deciders**: fork maintainer
 
-**Note (2026-12-24)**: the calls of the proxy tools no longer start Python once each. `proxy_api.py serve` answers many calls over one stream ([ADR-0043](0043-open-channel-and-search-index.md)). The sentences in Decision, Alternative 2 and Consequences that describe one process per call describe the state when this record was written.
+**Note (2026-12-24)**: the calls of the proxy tools no longer start Python once each. `proxy_api.py serve` answers many calls over one stream ([ADR-0044](0044-open-channel-and-search-index.md)). The sentences in Decision, Alternative 2 and Consequences that describe one process per call describe the state when this record was written.
 
 ## Context
 

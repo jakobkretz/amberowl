@@ -35,8 +35,6 @@ def test_nothing_mentions_the_former_proxy() -> None:
         if _ALLOWED.fullmatch(name) or not path.is_file():
             continue
         text = path.read_bytes().decode("utf-8", "ignore")
-        if name == "README.md":
-            text = text.partition("kept unchanged. Its install")[0]  # below is upstream's own
         if _FORMER.search(name) or _FORMER.search(text):
             found.append(name)
     assert found == []

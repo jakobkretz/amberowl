@@ -416,12 +416,15 @@ async def test_only_recorded_ids_count_as_evidence(backend: StoreBackend) -> Non
 async def test_a_refused_call_is_a_warning_and_a_bug_an_error(
     backend: StoreBackend, caplog: pytest.LogCaptureFixture
 ) -> None:
+    def levels() -> list[int]:  # the agents library may write lines of its own
+        return [record.levelno for record in caplog.records if record.name.startswith("strix")]
+
     await _say(backend, tools.list_requests, search="nofield=1")
-    assert [record.levelno for record in caplog.records] == [logging.WARNING]
+    assert levels() == [logging.WARNING]
     caplog.clear()
     backend.path = backend.path.parent  # a folder is no history
     assert (await _say(backend, tools.list_requests))["success"] is False
-    assert [record.levelno for record in caplog.records] == [logging.ERROR]
+    assert levels() == [logging.ERROR]
 
 
 async def test_agents_can_use_it_at_the_same_time(backend: StoreBackend) -> None:
