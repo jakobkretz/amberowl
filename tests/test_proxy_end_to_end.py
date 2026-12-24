@@ -413,6 +413,10 @@ async def test_a_sender_that_fails_is_no_answer(
 async def test_a_request_recorded_in_part_is_not_repeated(sandbox: LocalSandbox, shop: int) -> None:
     """The proxy, the tools and the scripts have to agree on how that is noted."""
     _browse(sandbox, shop, "/upload", body="x" * (10 * 1024 * 1024 + 1))
+    backend = SandboxBackend(sandbox.open_channel)
+    async with asyncio.timeout(20):  # it is recorded after the client has its answer
+        while not await backend.existing_ids(["1"]):
+            await asyncio.sleep(0.05)
     refused = await _say(sandbox, tools.repeat_request, request_id="1")
     assert "not complete" in refused["error"]
     said = sandbox.run(
